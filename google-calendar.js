@@ -1,0 +1,344 @@
+/**
+ * Google Calendar OAuth integration
+ * Handles authentication and event insertion via Google Calendar API
+ */
+
+// Google OAuth configuration
+// IMPORTANT: Replace with your actual OAuth 2.0 Client ID from Google Cloud Console
+// See OAUTH_SETUP.md for detailed setup instructions
+const GOOGLE_CLIENT_ID = 'YOUR_CLIENT_ID_HERE';
+const GOOGLE_SCOPES = 'https://www.googleapis.com/auth/calendar.events';
+const GOOGLE_REDIRECT_URI = chrome.identity.getRedirectURL();
+const GOOGLE_AUTH_URL = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${GOOGLE_CLIENT_ID}&response_type=token&redirect_uri=${encodeURIComponent(GOOGLE_REDIRECT_URI)}&scope=${encodeURIComponent(GOOGLE_SCOPES)}`;
+const GOOGLE_TOKEN_STORAGE_KEY = 'google_calendar_token';
+const GOOGLE_API_BASE = 'https://www.googleapis.com/calendar/v3';
+
+/**
+ * Get stored OAuth token
+ * @returns {Promise<string|null>} - OAuth token or null
+ */
+async function getStoredToken() {
+  try {
+    const result = await chrome.storage.local.get(GOOGLE_TOKEN_STORAGE_KEY);
+    return result[GOOGLE_TOKEN_STORAGE_KEY] || null;
+  } catch (error) {
+    console.error('Error getting stored token:', error);
+    return null;
+  }
+}
+
+/**
+ * Store OAuth token
+ * @param {string} token - OAuth token
+ */
+async function storeToken(token) {
+  try {
+    await chrome.storage.local.set({ [GOOGLE_TOKEN_STORAGE_KEY]: token });
+  } catch (error) {
+    console.error('Error storing token:', error);
+  }
+}
+
+/**
+ * Remove stored OAuth token
+ */
+async function removeToken() {
+  try {
+    await chrome.storage.local.remove(GOOGLE_TOKEN_STORAGE_KEY);
+  } catch (error) {
+    console.error('Error removing token:', error);
+  }
+}
+
+/**
+ * Check if user is authenticated
+ * @returns {Promise<boolean>} - True if authenticated
+ */
+async function isAuthenticated() {
+  const token = await getStoredToken();
+  return token !== null;
+}
+
+/**
+ * Initiate OAuth flow
+ * @returns {Promise<string>} - OAuth token
+ */
+async function authenticate() {
+  return new Promise((resolve, reject) => {
+    chrome.identity.launchWebAuthFlow(
+      {
+        url: GOOGLE_AUTH_URL,
+        interactive: true
+      },
+      (responseUrl) => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+          return;
+        }
+
+        if (!responseUrl) {
+          reject(new Error('No response URL received'));
+          return;
+        }
+
+        // Extract token from response URL
+        // Format: redirect_uri#access_token=TOKEN&token_type=Bearer&expires_in=3600
+        const urlParams = new URLSearchParams(responseUrl.split('#')[1]);
+        const token = urlParams.get('access_token');
+
+        if (!token) {
+          reject(new Error('No access token in response'));
+          return;
+        }
+
+        // Store token
+        storeToken(token).then(() => {
+          resolve(token);
+        }).catch(reject);
+      }
+    );
+  });
+}
+
+/**
+ * Revoke OAuth token and disconnect
+ * @returns {Promise<void>}
+ */
+async function disconnect() {
+  const token = await getStoredToken();
+  if (!token) {
+    return;
+  }
+
+  try {
+    // Revoke token with Google
+    await fetch(`https://oauth2.googleapis.com/revoke?token=${token}`, {
+      method: 'POST'
+    });
+  } catch (error) {
+    console.warn('Error revoking token (may already be revoked):', error);
+  }
+
+  // Remove from storage
+  await removeToken();
+}
+
+/**
+ * Make authenticated request to Google Calendar API
+ * @param {string} endpoint - API endpoint (relative to base)
+ * @param {Object} options - Fetch options
+ * @returns {Promise<Response>} - API response
+ */
+async function apiRequest(endpoint, options = {}) {
+  const token = await getStoredToken();
+  if (!token) {
+    throw new Error('Not authenticated');
+  }
+
+  const url = `${GOOGLE_API_BASE}${endpoint}`;
+  const headers = {
+    'Authorization': `Bearer ${token}`,
+    'Content-Type': 'application/json',
+    ...options.headers
+  };
+
+  const response = await fetch(url, {
+    ...options,
+    headers
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Unknown error' }));
+    throw new Error(error.error?.message || `API error: ${response.status}`);
+  }
+
+  return response;
+}
+
+/**
+ * Get user's primary calendar ID
+ * @returns {Promise<string>} - Calendar ID
+ */
+async function getPrimaryCalendarId() {
+  const response = await apiRequest('/calendars/primary');
+  const calendar = await response.json();
+  return calendar.id;
+}
+
+/**
+ * Convert course data to Google Calendar event format
+ * @param {Object} course - Course data object
+ * @returns {Object} - Google Calendar event object
+ */
+function courseToGoogleEvent(course) {
+  if (!course || !course.dateStart || !course.timeStart || !course.timeEnd) {
+    return null;
+  }
+
+  // Find first occurrence date
+  const firstDate = findFirstOccurrence(course.dateStart, course.days);
+  if (!firstDate) {
+    return null;
+  }
+
+  // Format start and end times
+  const startDateTime = formatGoogleDateTime(firstDate, course.timeStart);
+  const endDateTime = formatGoogleDateTime(firstDate, course.timeEnd);
+
+  // Build event summary
+  const summary = course.courseName
+    ? `${course.courseCode} - ${course.courseName}`
+    : course.courseCode;
+
+  // Build event object
+  const event = {
+    summary: summary,
+    start: {
+      dateTime: startDateTime,
+      timeZone: 'America/Vancouver'
+    },
+    end: {
+      dateTime: endDateTime,
+      timeZone: 'America/Vancouver'
+    }
+  };
+
+  // Add location if available
+  if (course.location) {
+    event.location = course.location;
+  }
+
+  // Add recurrence rule if applicable
+  const recurrence = buildGoogleRecurrence(course);
+  if (recurrence && recurrence.length > 0) {
+    event.recurrence = recurrence;
+  }
+
+  return event;
+}
+
+/**
+ * Format date and time for Google Calendar API (RFC3339)
+ * @param {Date} date - Date object
+ * @param {string} time - Time in HHMM format
+ * @returns {string} - RFC3339 formatted date-time
+ */
+function formatGoogleDateTime(date, time) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+
+  // Parse time (HHMM format)
+  const hour = time.substring(0, 2);
+  const minute = time.substring(2, 4);
+
+  return `${year}-${month}-${day}T${hour}:${minute}:00`;
+}
+
+/**
+ * Build Google Calendar recurrence rule
+ * @param {Object} course - Course data object
+ * @returns {Array<string>} - Array of RRULE strings
+ */
+function buildGoogleRecurrence(course) {
+  if (!course.days || course.days.length === 0) {
+    return [];
+  }
+
+  // If start and end dates are the same, no recurrence needed
+  if (course.dateStart && course.dateEnd &&
+      course.dateStart.getTime() === course.dateEnd.getTime()) {
+    return [];
+  }
+
+  const byDay = course.days.join(',');
+  let rrule = `RRULE:FREQ=WEEKLY;BYDAY=${byDay}`;
+
+  // Add UNTIL if end date exists
+  if (course.dateEnd) {
+    const until = formatGoogleDate(course.dateEnd);
+    rrule += `;UNTIL=${until}`;
+  }
+
+  return [rrule];
+}
+
+/**
+ * Format date for Google Calendar RRULE UNTIL (YYYYMMDD)
+ * @param {Date} date - Date object
+ * @returns {string} - Formatted date
+ */
+function formatGoogleDate(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}${month}${day}`;
+}
+
+/**
+ * Insert a single event into Google Calendar
+ * @param {Object} event - Google Calendar event object
+ * @param {string} calendarId - Calendar ID (defaults to primary)
+ * @returns {Promise<Object>} - Created event object
+ */
+async function insertEvent(event, calendarId = 'primary') {
+  const response = await apiRequest(`/calendars/${calendarId}/events`, {
+    method: 'POST',
+    body: JSON.stringify(event)
+  });
+
+  return response.json();
+}
+
+/**
+ * Insert multiple events into Google Calendar
+ * @param {Array<Object>} courses - Array of course data objects
+ * @returns {Promise<{success: number, failed: number, errors: Array<string>}>} - Insertion results
+ */
+async function insertEvents(courses) {
+  if (!courses || courses.length === 0) {
+    return { success: 0, failed: 0, errors: [] };
+  }
+
+  // Ensure authenticated
+  let token = await getStoredToken();
+  if (!token) {
+    token = await authenticate();
+  }
+
+  const results = {
+    success: 0,
+    failed: 0,
+    errors: []
+  };
+
+  // Get primary calendar ID
+  let calendarId;
+  try {
+    calendarId = await getPrimaryCalendarId();
+  } catch (error) {
+    throw new Error(`Failed to get calendar: ${error.message}`);
+  }
+
+  // Insert each event
+  for (const course of courses) {
+    try {
+      const event = courseToGoogleEvent(course);
+      if (!event) {
+        results.failed++;
+        results.errors.push(`Skipped ${course.courseCode || 'unknown'}: Invalid course data`);
+        continue;
+      }
+
+      await insertEvent(event, calendarId);
+      results.success++;
+    } catch (error) {
+      results.failed++;
+      results.errors.push(`${course.courseCode || 'unknown'}: ${error.message}`);
+      console.error('Error inserting event:', error);
+    }
+  }
+
+  return results;
+}
+

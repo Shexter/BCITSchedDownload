@@ -1,11 +1,46 @@
 # BCITSchedDownload
-A simple chrome extension that allows for the installation of .ics files of your class schedule!
+A Chrome extension that exports your BCIT class schedule to Google Calendar or downloads it as an .ics file.
 
+## Executive Summary
+The myBCIT Schedule Exporter is a Chrome extension that bridges the gap between the rigid, read-only table view of the BCIT student portal and personal calendar apps. It injects export buttons directly into the "Student Detail Schedule" page, offering two options:
+
+1. **Add to Google Calendar** (OAuth) - One-click integration that automatically adds your classes to Google Calendar
+2. **Download .ics file** (Manual) - Download a calendar file to import into any calendar app (Google Calendar, Apple Calendar, Outlook, etc.)
+
+It parses the raw HTML table to identify course codes, times, locations, and—crucially—date ranges, generating properly formatted calendar events with recurring rules for the entire term.
+
+## Problem Statement
+The Pain Point: Students logging into myBCIT can view their course times in a simple grid or list, but there is no native way to export this data.
+
+The Consequence: Students must manually create recurring events in their phones for every single class, often leading to transcription errors (wrong room numbers, mixing up AM/PM) or missing start/end dates for the semester.
+
+The Solution: A one-click extraction tool that scrapes the text directly from the myBCIT DOM and handles the complex logic of "recurring events" automatically.
+
+## Features
+
+- **Dual Export Options**: Choose between OAuth Google Calendar integration or manual .ics download
+- **Automatic Recurrence**: Handles complex schedules with different date ranges for different classes
+- **Privacy-First**: OAuth is opt-in; manual .ics export requires no authentication
+- **Zero Server Storage**: All processing happens client-side; no data is sent to external servers (except Google Calendar API when using OAuth)
 
 ## User Stories
 
-As a BCIT Student, I want to click a single button on my schedule page to download a file that puts all my classes onto my iPhone calendar.
+As a BCIT Student, I want to click a single button on my schedule page to automatically add all my classes to Google Calendar.
+
+As a Privacy-Conscious User, I want to download a .ics file without signing in to any service.
 
 As a Student with a complex schedule, I need the tool to understand that my "Monday" lab only runs from Jan 7th to March 12th, while my lecture runs until May, so I don't show up to empty classrooms.
 
 As a User, I want the event title to include the Course Name (e.g., "COMP 1002") and the location to be in the "Location" field so I can click it for maps.
+
+## Setup
+
+### For Users
+1. Install the extension from the Chrome Web Store (or load unpacked)
+2. Navigate to your BCIT schedule page
+3. Choose your preferred export method:
+   - **Add to Google Calendar**: Click the primary button and sign in with Google
+   - **Download .ics file**: Click the secondary button to download
+
+### For Developers
+See `OAUTH_SETUP.md` for instructions on configuring Google OAuth for the "Add to Google Calendar" feature.

@@ -1,0 +1,46 @@
+{
+  "manifest_version": 3,
+  "name": "myBCIT Schedule Exporter",
+  "version": "2.0.0",
+  "description": "Export your BCIT schedule to Google Calendar or download as ICS file",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "identity",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://my.bcit.ca/*",
+    "https://*banner*.bcit.ca/*",
+    "https://www.googleapis.com/*",
+    "https://oauth2.googleapis.com/*",
+    "https://accounts.google.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://my.bcit.ca/*",
+        "https://*banner*.bcit.ca/*"
+      ],
+      "js": [
+        "utils.js",
+        "parser.js",
+        "ics-generator.js",
+        "google-calendar.js",
+        "content.js"
+      ],
+      "css": [
+        "styles.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}
+
+
+

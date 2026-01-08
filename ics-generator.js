@@ -1,0 +1,220 @@
+/**
+ * ICS file generator with RRULE support for recurring events
+ */
+
+/**
+ * Format a Date object to ICS date format (YYYYMMDD)
+ * @param {Date} date - Date object
+ * @returns {string} - ICS formatted date
+ */
+function formatICSDate(date) {
+  if (!date || !(date instanceof Date)) return '';
+  
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  
+  return `${year}${month}${day}`;
+}
+
+/**
+ * Format a time string (HHMM) to ICS time format (HHMMSS)
+ * @param {string} time - Time in HHMM format
+ * @returns {string} - Time in HHMMSS format
+ */
+function formatICSTime(time) {
+  if (!time) return '000000';
+  
+  // Ensure 4 digits
+  const padded = time.padStart(4, '0');
+  
+  // Add seconds
+  return `${padded}00`;
+}
+
+/**
+ * Format a date-time for ICS with timezone
+ * @param {Date} date - Date object
+ * @param {string} time - Time in HHMM format
+ * @returns {string} - ICS formatted date-time with timezone
+ */
+function formatICSDateTime(date, time) {
+  const icsDate = formatICSDate(date);
+  const icsTime = formatICSTime(time);
+  
+  return `${icsDate}T${icsTime}`;
+}
+
+/**
+ * Build RRULE string for recurring event
+ * @param {Object} course - Course data object
+ * @returns {string|null} - RRULE string or null for single-day events
+ */
+function buildRRULE(course) {
+  if (!course.days || course.days.length === 0) return null;
+  
+  // If start and end dates are the same, no recurrence needed
+  if (course.dateStart && course.dateEnd && 
+      course.dateStart.getTime() === course.dateEnd.getTime()) {
+    return null;
+  }
+  
+  const byDay = course.days.join(',');
+  const until = course.dateEnd ? formatICSDate(course.dateEnd) + 'T235959Z' : null;
+  
+  if (until) {
+    return `FREQ=WEEKLY;BYDAY=${byDay};UNTIL=${until}`;
+  } else {
+    return `FREQ=WEEKLY;BYDAY=${byDay}`;
+  }
+}
+
+/**
+ * Escape text for ICS format (escape commas, semicolons, backslashes)
+ * @param {string} text - Text to escape
+ * @returns {string} - Escaped text
+ */
+function escapeICSText(text) {
+  if (!text) return '';
+  
+  return String(text)
+    .replace(/\\/g, '\\\\')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,')
+    .replace(/\n/g, '\\n');
+}
+
+/**
+ * Create a VEVENT block for a single course
+ * @param {Object} course - Course data object
+ * @returns {string} - VEVENT block string
+ */
+function createEvent(course) {
+  if (!course || !course.dateStart || !course.timeStart || !course.timeEnd) {
+    return '';
+  }
+  
+  // Find first occurrence date (first day of the week that matches)
+  const firstDate = findFirstOccurrence(course.dateStart, course.days);
+  if (!firstDate) {
+    return '';
+  }
+  
+  const dtStart = formatICSDateTime(firstDate, course.timeStart);
+  const dtEnd = formatICSDateTime(firstDate, course.timeEnd);
+  
+  const summary = course.courseName 
+    ? `${course.courseCode} - ${course.courseName}`
+    : course.courseCode;
+  
+  let event = 'BEGIN:VEVENT\n';
+  event += `SUMMARY:${escapeICSText(summary)}\n`;
+  event += `DTSTART;TZID=America/Vancouver:${dtStart}\n`;
+  event += `DTEND;TZID=America/Vancouver:${dtEnd}\n`;
+  
+  // Add RRULE if this is a recurring event
+  const rrule = buildRRULE(course);
+  if (rrule) {
+    event += `RRULE:${rrule}\n`;
+  }
+  
+  if (course.location) {
+    event += `LOCATION:${escapeICSText(course.location)}\n`;
+  }
+  
+  event += 'END:VEVENT\n';
+  
+  return event;
+}
+
+/**
+ * Find the first occurrence date for a course based on start date and days
+ * @param {Date} startDate - Course start date
+ * @param {Array} days - Array of BYDAY values (e.g., ["MO", "WE"])
+ * @returns {Date|null} - First occurrence date
+ */
+function findFirstOccurrence(startDate, days) {
+  if (!startDate || !days || days.length === 0) return null;
+  
+  const dayMap = {
+    'MO': 1,
+    'TU': 2,
+    'WE': 3,
+    'TH': 4,
+    'FR': 5,
+    'SA': 6,
+    'SU': 0
+  };
+  
+  const targetDays = days.map(day => dayMap[day]).filter(d => d !== undefined);
+  if (targetDays.length === 0) return startDate;
+  
+  // Get day of week for start date (0 = Sunday, 1 = Monday, etc.)
+  let currentDay = startDate.getDay();
+  
+  // Find the first matching day
+  let daysToAdd = 0;
+  for (let i = 0; i < 7; i++) {
+    const checkDay = (currentDay + i) % 7;
+    if (targetDays.includes(checkDay)) {
+      daysToAdd = i;
+      break;
+    }
+  }
+  
+  const firstDate = new Date(startDate);
+  firstDate.setDate(firstDate.getDate() + daysToAdd);
+  
+  return firstDate;
+}
+
+/**
+ * Generate complete ICS file content from array of courses
+ * @param {Array} courses - Array of course data objects
+ * @returns {string} - Complete ICS file content
+ */
+function generateICS(courses) {
+  if (!courses || courses.length === 0) {
+    return '';
+  }
+  
+  let ics = 'BEGIN:VCALENDAR\n';
+  ics += 'VERSION:2.0\n';
+  ics += 'PRODID:-//BCIT Schedule Exporter//EN\n';
+  ics += 'CALSCALE:GREGORIAN\n';
+  ics += 'METHOD:PUBLISH\n';
+  
+  // Add timezone definition for America/Vancouver
+  ics += 'BEGIN:VTIMEZONE\n';
+  ics += 'TZID:America/Vancouver\n';
+  ics += 'BEGIN:STANDARD\n';
+  ics += 'DTSTART:20071104T020000\n';
+  ics += 'RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU\n';
+  ics += 'TZOFFSETFROM:-0700\n';
+  ics += 'TZOFFSETTO:-0800\n';
+  ics += 'TZNAME:PST\n';
+  ics += 'END:STANDARD\n';
+  ics += 'BEGIN:DAYLIGHT\n';
+  ics += 'DTSTART:20070311T020000\n';
+  ics += 'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU\n';
+  ics += 'TZOFFSETFROM:-0800\n';
+  ics += 'TZOFFSETTO:-0700\n';
+  ics += 'TZNAME:PDT\n';
+  ics += 'END:DAYLIGHT\n';
+  ics += 'END:VTIMEZONE\n';
+  
+  // Add events
+  for (const course of courses) {
+    const event = createEvent(course);
+    if (event) {
+      ics += event;
+    }
+  }
+  
+  ics += 'END:VCALENDAR\n';
+  
+  return ics;
+}
+
+
+
