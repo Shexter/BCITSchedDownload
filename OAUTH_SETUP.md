@@ -31,6 +31,7 @@ This extension requires a Google OAuth 2.0 Client ID to enable the "Add to Googl
    - Developer contact information: Your email
 4. Add scopes:
    - `https://www.googleapis.com/auth/calendar.events`
+   - *(Note: If you don't see it in the table, paste this full URL into the "Manually add scopes" box)*
 5. Save and continue through the remaining steps
 
 ### 4. Create OAuth 2.0 Credentials

@@ -26,6 +26,7 @@
         "utils.js",
         "parser.js",
         "ics-generator.js",
+        "config.js",
         "google-calendar.js",
         "content.js"
       ],

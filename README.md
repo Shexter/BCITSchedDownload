@@ -26,6 +26,19 @@ The Solution: A one-click extraction tool that scrapes the text directly from th
 - **Privacy-First**: OAuth is opt-in; manual .ics export requires no authentication
 - **Zero Server Storage**: All processing happens client-side; no data is sent to external servers (except Google Calendar API when using OAuth)
 
+## Architecture & Scalability
+This extension is architected as a **Client-Side Only** application. It does not require a backend (like Firebase or Supabase) to function at scale.
+
+### Why this scales:
+1.  **Distributed Processing**: parsing and logic happen on the user's machine, so 10,000 users = 10,000 computers doing the work, not one server.
+2.  **Google Infrastructure**: The heavy lifting of storing events is handled by Google Calendar's massive infrastructure.
+3.  **Cost Efficiency**: Zero hosting costs.
+4.  **Privacy**: Timetables are sensitive data. By not having a backend database, we eliminate the risk of a mass data breach of student schedules.
+
+### Limitations:
+-   **API Quotas**: Google limits API calls per project (default 1M/day). If the extension goes viral (100k+ users), you may need to apply for a quota increase, but the architecture itself remains valid.
+-   **Secrets in Client**: As a generic Chrome Extension pattern, the OAuth Client ID is public. This is standard for Implicit/PKCE flows in installed apps and is considered safe for this use case if scopes are restricted.
+
 ## User Stories
 
 As a BCIT Student, I want to click a single button on my schedule page to automatically add all my classes to Google Calendar.

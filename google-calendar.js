@@ -6,25 +6,46 @@
 // Google OAuth configuration
 // IMPORTANT: Replace with your actual OAuth 2.0 Client ID from Google Cloud Console
 // See OAUTH_SETUP.md for detailed setup instructions
-const GOOGLE_CLIENT_ID = 'YOUR_CLIENT_ID_HERE';
+// const GOOGLE_CLIENT_ID is now defined in config.js
 const GOOGLE_SCOPES = 'https://www.googleapis.com/auth/calendar.events';
 const GOOGLE_REDIRECT_URI = chrome.identity.getRedirectURL();
 const GOOGLE_AUTH_URL = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${GOOGLE_CLIENT_ID}&response_type=token&redirect_uri=${encodeURIComponent(GOOGLE_REDIRECT_URI)}&scope=${encodeURIComponent(GOOGLE_SCOPES)}`;
 const GOOGLE_TOKEN_STORAGE_KEY = 'google_calendar_token';
 const GOOGLE_API_BASE = 'https://www.googleapis.com/calendar/v3';
 
+// Security Safeguards
+const MAX_EVENTS_LIMIT = 50; // Hard limit to prevent infinite loops/spam
+const MIN_REQUEST_DELAY = 250; // ms to prevent hitting rate limits (Google limit is approx 10/sec/user)
+
+/**
+ * Sleep for a specified duration
+ * @param {number} ms 
+ * @returns {Promise<void>}
+ */
+const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+// Validation check for Client ID
+function checkConfiguration() {
+    if (typeof GOOGLE_CLIENT_ID === 'undefined') {
+        throw new Error('GOOGLE_CLIENT_ID is not defined. Please ensure config.js exists and is loaded.');
+    }
+    if (GOOGLE_CLIENT_ID === 'YOUR_CLIENT_ID_HERE') {
+        throw new Error('Google Client ID not configured. Please see OAUTH_SETUP.md and update config.js.');
+    }
+}
+
 /**
  * Get stored OAuth token
  * @returns {Promise<string|null>} - OAuth token or null
  */
 async function getStoredToken() {
-  try {
-    const result = await chrome.storage.local.get(GOOGLE_TOKEN_STORAGE_KEY);
-    return result[GOOGLE_TOKEN_STORAGE_KEY] || null;
-  } catch (error) {
-    console.error('Error getting stored token:', error);
-    return null;
-  }
+    try {
+        const result = await chrome.storage.local.get(GOOGLE_TOKEN_STORAGE_KEY);
+        return result[GOOGLE_TOKEN_STORAGE_KEY] || null;
+    } catch (error) {
+        console.error('Error getting stored token:', error);
+        return null;
+    }
 }
 
 /**
@@ -32,22 +53,22 @@ async function getStoredToken() {
  * @param {string} token - OAuth token
  */
 async function storeToken(token) {
-  try {
-    await chrome.storage.local.set({ [GOOGLE_TOKEN_STORAGE_KEY]: token });
-  } catch (error) {
-    console.error('Error storing token:', error);
-  }
+    try {
+        await chrome.storage.local.set({ [GOOGLE_TOKEN_STORAGE_KEY]: token });
+    } catch (error) {
+        console.error('Error storing token:', error);
+    }
 }
 
 /**
  * Remove stored OAuth token
  */
 async function removeToken() {
-  try {
-    await chrome.storage.local.remove(GOOGLE_TOKEN_STORAGE_KEY);
-  } catch (error) {
-    console.error('Error removing token:', error);
-  }
+    try {
+        await chrome.storage.local.remove(GOOGLE_TOKEN_STORAGE_KEY);
+    } catch (error) {
+        console.error('Error removing token:', error);
+    }
 }
 
 /**
@@ -55,8 +76,8 @@ async function removeToken() {
  * @returns {Promise<boolean>} - True if authenticated
  */
 async function isAuthenticated() {
-  const token = await getStoredToken();
-  return token !== null;
+    const token = await getStoredToken();
+    return token !== null;
 }
 
 /**
@@ -64,40 +85,41 @@ async function isAuthenticated() {
  * @returns {Promise<string>} - OAuth token
  */
 async function authenticate() {
-  return new Promise((resolve, reject) => {
-    chrome.identity.launchWebAuthFlow(
-      {
-        url: GOOGLE_AUTH_URL,
-        interactive: true
-      },
-      (responseUrl) => {
-        if (chrome.runtime.lastError) {
-          reject(new Error(chrome.runtime.lastError.message));
-          return;
-        }
+    checkConfiguration();
+    return new Promise((resolve, reject) => {
+        chrome.identity.launchWebAuthFlow(
+            {
+                url: GOOGLE_AUTH_URL,
+                interactive: true
+            },
+            (responseUrl) => {
+                if (chrome.runtime.lastError) {
+                    reject(new Error(chrome.runtime.lastError.message));
+                    return;
+                }
 
-        if (!responseUrl) {
-          reject(new Error('No response URL received'));
-          return;
-        }
+                if (!responseUrl) {
+                    reject(new Error('No response URL received'));
+                    return;
+                }
 
-        // Extract token from response URL
-        // Format: redirect_uri#access_token=TOKEN&token_type=Bearer&expires_in=3600
-        const urlParams = new URLSearchParams(responseUrl.split('#')[1]);
-        const token = urlParams.get('access_token');
+                // Extract token from response URL
+                // Format: redirect_uri#access_token=TOKEN&token_type=Bearer&expires_in=3600
+                const urlParams = new URLSearchParams(responseUrl.split('#')[1]);
+                const token = urlParams.get('access_token');
 
-        if (!token) {
-          reject(new Error('No access token in response'));
-          return;
-        }
+                if (!token) {
+                    reject(new Error('No access token in response'));
+                    return;
+                }
 
-        // Store token
-        storeToken(token).then(() => {
-          resolve(token);
-        }).catch(reject);
-      }
-    );
-  });
+                // Store token
+                storeToken(token).then(() => {
+                    resolve(token);
+                }).catch(reject);
+            }
+        );
+    });
 }
 
 /**
@@ -105,22 +127,22 @@ async function authenticate() {
  * @returns {Promise<void>}
  */
 async function disconnect() {
-  const token = await getStoredToken();
-  if (!token) {
-    return;
-  }
+    const token = await getStoredToken();
+    if (!token) {
+        return;
+    }
 
-  try {
-    // Revoke token with Google
-    await fetch(`https://oauth2.googleapis.com/revoke?token=${token}`, {
-      method: 'POST'
-    });
-  } catch (error) {
-    console.warn('Error revoking token (may already be revoked):', error);
-  }
+    try {
+        // Revoke token with Google
+        await fetch(`https://oauth2.googleapis.com/revoke?token=${token}`, {
+            method: 'POST'
+        });
+    } catch (error) {
+        console.warn('Error revoking token (may already be revoked):', error);
+    }
 
-  // Remove from storage
-  await removeToken();
+    // Remove from storage
+    await removeToken();
 }
 
 /**
@@ -130,40 +152,32 @@ async function disconnect() {
  * @returns {Promise<Response>} - API response
  */
 async function apiRequest(endpoint, options = {}) {
-  const token = await getStoredToken();
-  if (!token) {
-    throw new Error('Not authenticated');
-  }
+    const token = await getStoredToken();
+    if (!token) {
+        throw new Error('Not authenticated');
+    }
 
-  const url = `${GOOGLE_API_BASE}${endpoint}`;
-  const headers = {
-    'Authorization': `Bearer ${token}`,
-    'Content-Type': 'application/json',
-    ...options.headers
-  };
+    const url = `${GOOGLE_API_BASE}${endpoint}`;
+    const headers = {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        ...options.headers
+    };
 
-  const response = await fetch(url, {
-    ...options,
-    headers
-  });
+    const response = await fetch(url, {
+        ...options,
+        headers
+    });
 
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Unknown error' }));
-    throw new Error(error.error?.message || `API error: ${response.status}`);
-  }
+    if (!response.ok) {
+        const error = await response.json().catch(() => ({ error: 'Unknown error' }));
+        throw new Error(error.error?.message || `API error: ${response.status}`);
+    }
 
-  return response;
+    return response;
 }
 
-/**
- * Get user's primary calendar ID
- * @returns {Promise<string>} - Calendar ID
- */
-async function getPrimaryCalendarId() {
-  const response = await apiRequest('/calendars/primary');
-  const calendar = await response.json();
-  return calendar.id;
-}
+
 
 /**
  * Convert course data to Google Calendar event format
@@ -171,50 +185,50 @@ async function getPrimaryCalendarId() {
  * @returns {Object} - Google Calendar event object
  */
 function courseToGoogleEvent(course) {
-  if (!course || !course.dateStart || !course.timeStart || !course.timeEnd) {
-    return null;
-  }
-
-  // Find first occurrence date
-  const firstDate = findFirstOccurrence(course.dateStart, course.days);
-  if (!firstDate) {
-    return null;
-  }
-
-  // Format start and end times
-  const startDateTime = formatGoogleDateTime(firstDate, course.timeStart);
-  const endDateTime = formatGoogleDateTime(firstDate, course.timeEnd);
-
-  // Build event summary
-  const summary = course.courseName
-    ? `${course.courseCode} - ${course.courseName}`
-    : course.courseCode;
-
-  // Build event object
-  const event = {
-    summary: summary,
-    start: {
-      dateTime: startDateTime,
-      timeZone: 'America/Vancouver'
-    },
-    end: {
-      dateTime: endDateTime,
-      timeZone: 'America/Vancouver'
+    if (!course || !course.dateStart || !course.timeStart || !course.timeEnd) {
+        return null;
     }
-  };
 
-  // Add location if available
-  if (course.location) {
-    event.location = course.location;
-  }
+    // Find first occurrence date
+    const firstDate = findFirstOccurrence(course.dateStart, course.days);
+    if (!firstDate) {
+        return null;
+    }
 
-  // Add recurrence rule if applicable
-  const recurrence = buildGoogleRecurrence(course);
-  if (recurrence && recurrence.length > 0) {
-    event.recurrence = recurrence;
-  }
+    // Format start and end times
+    const startDateTime = formatGoogleDateTime(firstDate, course.timeStart);
+    const endDateTime = formatGoogleDateTime(firstDate, course.timeEnd);
 
-  return event;
+    // Build event summary
+    const summary = course.courseName
+        ? `${course.courseCode} - ${course.courseName}`
+        : course.courseCode;
+
+    // Build event object
+    const event = {
+        summary: summary,
+        start: {
+            dateTime: startDateTime,
+            timeZone: 'America/Vancouver'
+        },
+        end: {
+            dateTime: endDateTime,
+            timeZone: 'America/Vancouver'
+        }
+    };
+
+    // Add location if available
+    if (course.location) {
+        event.location = course.location;
+    }
+
+    // Add recurrence rule if applicable
+    const recurrence = buildGoogleRecurrence(course);
+    if (recurrence && recurrence.length > 0) {
+        event.recurrence = recurrence;
+    }
+
+    return event;
 }
 
 /**
@@ -224,15 +238,15 @@ function courseToGoogleEvent(course) {
  * @returns {string} - RFC3339 formatted date-time
  */
 function formatGoogleDateTime(date, time) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
 
-  // Parse time (HHMM format)
-  const hour = time.substring(0, 2);
-  const minute = time.substring(2, 4);
+    // Parse time (HHMM format)
+    const hour = time.substring(0, 2);
+    const minute = time.substring(2, 4);
 
-  return `${year}-${month}-${day}T${hour}:${minute}:00`;
+    return `${year}-${month}-${day}T${hour}:${minute}:00`;
 }
 
 /**
@@ -241,26 +255,26 @@ function formatGoogleDateTime(date, time) {
  * @returns {Array<string>} - Array of RRULE strings
  */
 function buildGoogleRecurrence(course) {
-  if (!course.days || course.days.length === 0) {
-    return [];
-  }
+    if (!course.days || course.days.length === 0) {
+        return [];
+    }
 
-  // If start and end dates are the same, no recurrence needed
-  if (course.dateStart && course.dateEnd &&
-      course.dateStart.getTime() === course.dateEnd.getTime()) {
-    return [];
-  }
+    // If start and end dates are the same, no recurrence needed
+    if (course.dateStart && course.dateEnd &&
+        course.dateStart.getTime() === course.dateEnd.getTime()) {
+        return [];
+    }
 
-  const byDay = course.days.join(',');
-  let rrule = `RRULE:FREQ=WEEKLY;BYDAY=${byDay}`;
+    const byDay = course.days.join(',');
+    let rrule = `RRULE:FREQ=WEEKLY;BYDAY=${byDay}`;
 
-  // Add UNTIL if end date exists
-  if (course.dateEnd) {
-    const until = formatGoogleDate(course.dateEnd);
-    rrule += `;UNTIL=${until}`;
-  }
+    // Add UNTIL if end date exists
+    if (course.dateEnd) {
+        const until = formatGoogleDate(course.dateEnd);
+        rrule += `;UNTIL=${until}`;
+    }
 
-  return [rrule];
+    return [rrule];
 }
 
 /**
@@ -269,10 +283,10 @@ function buildGoogleRecurrence(course) {
  * @returns {string} - Formatted date
  */
 function formatGoogleDate(date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}${month}${day}`;
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}${month}${day}`;
 }
 
 /**
@@ -282,12 +296,12 @@ function formatGoogleDate(date) {
  * @returns {Promise<Object>} - Created event object
  */
 async function insertEvent(event, calendarId = 'primary') {
-  const response = await apiRequest(`/calendars/${calendarId}/events`, {
-    method: 'POST',
-    body: JSON.stringify(event)
-  });
+    const response = await apiRequest(`/calendars/${calendarId}/events`, {
+        method: 'POST',
+        body: JSON.stringify(event)
+    });
 
-  return response.json();
+    return response.json();
 }
 
 /**
@@ -297,59 +311,59 @@ async function insertEvent(event, calendarId = 'primary') {
  * @returns {Array<Object>} - Array of Google Calendar event objects (one per day, no recurrence)
  */
 function courseToGoogleWeekEvents(course, weekStart) {
-  if (!course || !course.timeStart || !course.timeEnd || !course.days || course.days.length === 0) {
-    return [];
-  }
-  
-  const events = [];
-  const dayMap = {
-    'MO': 1, 'TU': 2, 'WE': 3, 'TH': 4, 'FR': 5, 'SA': 6, 'SU': 0
-  };
-  
-  const courseDays = course.days.map(day => dayMap[day]).filter(d => d !== undefined);
-  
-  if (courseDays.length === 0) {
-    return [];
-  }
-  
-  const summary = course.courseName
-    ? `${course.courseCode} - ${course.courseName}`
-    : course.courseCode;
-  
-  // Create an event for each day the course meets within this week
-  for (let i = 0; i < 7; i++) {
-    const currentDate = new Date(weekStart);
-    currentDate.setDate(weekStart.getDate() + i);
-    const dayOfWeek = currentDate.getDay();
-    
-    // Check if this course meets on this day
-    if (courseDays.includes(dayOfWeek)) {
-      const startDateTime = formatGoogleDateTime(currentDate, course.timeStart);
-      const endDateTime = formatGoogleDateTime(currentDate, course.timeEnd);
-      
-      const event = {
-        summary: summary,
-        start: {
-          dateTime: startDateTime,
-          timeZone: 'America/Vancouver'
-        },
-        end: {
-          dateTime: endDateTime,
-          timeZone: 'America/Vancouver'
-        }
-      };
-      
-      // NO recurrence - single events for this week only
-      
-      if (course.location) {
-        event.location = course.location;
-      }
-      
-      events.push(event);
+    if (!course || !course.timeStart || !course.timeEnd || !course.days || course.days.length === 0) {
+        return [];
     }
-  }
-  
-  return events;
+
+    const events = [];
+    const dayMap = {
+        'MO': 1, 'TU': 2, 'WE': 3, 'TH': 4, 'FR': 5, 'SA': 6, 'SU': 0
+    };
+
+    const courseDays = course.days.map(day => dayMap[day]).filter(d => d !== undefined);
+
+    if (courseDays.length === 0) {
+        return [];
+    }
+
+    const summary = course.courseName
+        ? `${course.courseCode} - ${course.courseName}`
+        : course.courseCode;
+
+    // Create an event for each day the course meets within this week
+    for (let i = 0; i < 7; i++) {
+        const currentDate = new Date(weekStart);
+        currentDate.setDate(weekStart.getDate() + i);
+        const dayOfWeek = currentDate.getDay();
+
+        // Check if this course meets on this day
+        if (courseDays.includes(dayOfWeek)) {
+            const startDateTime = formatGoogleDateTime(currentDate, course.timeStart);
+            const endDateTime = formatGoogleDateTime(currentDate, course.timeEnd);
+
+            const event = {
+                summary: summary,
+                start: {
+                    dateTime: startDateTime,
+                    timeZone: 'America/Vancouver'
+                },
+                end: {
+                    dateTime: endDateTime,
+                    timeZone: 'America/Vancouver'
+                }
+            };
+
+            // NO recurrence - single events for this week only
+
+            if (course.location) {
+                event.location = course.location;
+            }
+
+            events.push(event);
+        }
+    }
+
+    return events;
 }
 
 /**
@@ -358,87 +372,96 @@ function courseToGoogleWeekEvents(course, weekStart) {
  * @param {string} mode - 'term-long' or 'week-only'
  * @returns {Promise<{success: number, failed: number, errors: Array<string>}>} - Insertion results
  */
+/**
+ * Insert multiple events into Google Calendar
+ * @param {Array<Object>} courses - Array of course data objects
+ * @param {string} mode - 'term-long' or 'week-only'
+ * @returns {Promise<{success: number, failed: number, errors: Array<string>}>} - Insertion results
+ */
 async function insertEvents(courses, mode = 'term-long') {
-  if (!courses || courses.length === 0) {
-    return { success: 0, failed: 0, errors: [] };
-  }
-
-  // Ensure authenticated
-  let token = await getStoredToken();
-  if (!token) {
-    token = await authenticate();
-  }
-
-  const results = {
-    success: 0,
-    failed: 0,
-    errors: []
-  };
-
-  // Get primary calendar ID
-  let calendarId;
-  try {
-    calendarId = await getPrimaryCalendarId();
-  } catch (error) {
-    throw new Error(`Failed to get calendar: ${error.message}`);
-  }
-
-  // Insert events based on mode
-  if (mode === 'week-only') {
-    // Week-only mode: parse week date and create individual events
-    let weekStart = parseWeekDate();
-    if (!weekStart) {
-      // Fallback to current week
-      const today = new Date();
-      const dayOfWeek = today.getDay();
-      const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-      weekStart = new Date(today);
-      weekStart.setDate(today.getDate() + mondayOffset);
-      weekStart.setHours(0, 0, 0, 0);
+    if (!courses || courses.length === 0) {
+        return { success: 0, failed: 0, errors: [] };
     }
-    
+
+    // SAFEGUARD 1: Check input course count
+    if (courses.length > MAX_EVENTS_LIMIT) {
+        throw new Error(`Security Limit: Cannot process more than ${MAX_EVENTS_LIMIT} courses at once.`);
+    }
+
+    // Ensure authenticated
+    let token = await getStoredToken();
+    if (!token) {
+        token = await authenticate();
+    }
+
+    const results = {
+        success: 0,
+        failed: 0,
+        errors: []
+    };
+
+    // Use primary calendar directly
+    const calendarId = 'primary';
+
+    // 1. Prepare all events first (Safeguard Check)
+    const eventsToInsert = [];
+    let weekStart = null;
+
+    if (mode === 'week-only') {
+        weekStart = parseWeekDate();
+        if (!weekStart) {
+            // Fallback to current week
+            const today = new Date();
+            const dayOfWeek = today.getDay();
+            const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+            weekStart = new Date(today);
+            weekStart.setDate(today.getDate() + mondayOffset);
+            weekStart.setHours(0, 0, 0, 0);
+        }
+    }
+
     for (const course of courses) {
-      try {
-        const weekEvents = courseToGoogleWeekEvents(course, weekStart);
-        
-        if (weekEvents.length === 0) {
-          results.failed++;
-          results.errors.push(`Skipped ${course.courseCode || 'unknown'}: No events for this week`);
-          continue;
+        if (mode === 'week-only') {
+            const weekEvents = courseToGoogleWeekEvents(course, weekStart);
+            if (weekEvents.length > 0) {
+                eventsToInsert.push(...weekEvents);
+            } else {
+                results.failed++;
+                results.errors.push(`Skipped ${course.courseCode || 'unknown'}: No events for this week`);
+            }
+        } else {
+            // Term-long
+            const event = courseToGoogleEvent(course);
+            if (event) {
+                eventsToInsert.push(event);
+            } else {
+                results.failed++;
+                results.errors.push(`Skipped ${course.courseCode || 'unknown'}: Invalid course data`);
+            }
         }
-        
-        // Insert each event for this week
-        for (const event of weekEvents) {
-          await insertEvent(event, calendarId);
-          results.success++;
-        }
-      } catch (error) {
-        results.failed++;
-        results.errors.push(`${course.courseCode || 'unknown'}: ${error.message}`);
-        console.error('Error inserting events:', error);
-      }
     }
-  } else {
-    // Term-long mode: create recurring events (existing behavior)
-    for (const course of courses) {
-      try {
-        const event = courseToGoogleEvent(course);
-        if (!event) {
-          results.failed++;
-          results.errors.push(`Skipped ${course.courseCode || 'unknown'}: Invalid course data`);
-          continue;
-        }
 
-        await insertEvent(event, calendarId);
-        results.success++;
-      } catch (error) {
-        results.failed++;
-        results.errors.push(`${course.courseCode || 'unknown'}: ${error.message}`);
-        console.error('Error inserting event:', error);
-      }
+    // SAFEGUARD 2: Check total event count (after expansion)
+    if (eventsToInsert.length > MAX_EVENTS_LIMIT) {
+        throw new Error(`Security Limit: Total events (${eventsToInsert.length}) exceeds maximum allowed (${MAX_EVENTS_LIMIT}). Try exporting fewer courses.`);
     }
-  }
 
-  return results;
+    // 2. Execute insertions with Rate Limiting
+    for (const event of eventsToInsert) {
+        try {
+            await delay(MIN_REQUEST_DELAY); // SAFEGUARD: Rate limit
+            await insertEvent(event, calendarId);
+            results.success++;
+        } catch (error) {
+            results.failed++;
+            results.errors.push(`Failed to insert ${event.summary || 'event'}: ${error.message}`);
+            console.error('Error inserting event:', error);
+            // FAIL FAST: If we hit a rate limit error specifically (403/429), stopping might be wise,
+            // but for now we just log and continue slowly, or we could break. 
+            // Given "avoid infinite api calls", continuing to completion of a small batch (50) with delay is safe.
+        }
+    }
+
+    return results;
 }
 
