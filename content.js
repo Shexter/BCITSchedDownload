@@ -80,6 +80,35 @@ function injectExportButton() {
   description.textContent = 'Export your schedule:';
   buttonContainer.appendChild(description);
   
+  // Create mode selection (term-long vs week-only)
+  const modeContainer = document.createElement('div');
+  modeContainer.className = 'bcit-schedule-export-mode';
+  
+  const modeLabel = document.createElement('label');
+  modeLabel.className = 'bcit-schedule-export-mode-label';
+  modeLabel.textContent = 'Export mode:';
+  
+  const modeSelect = document.createElement('select');
+  modeSelect.id = 'bcit-schedule-export-mode-select';
+  modeSelect.className = 'bcit-schedule-export-mode-select';
+  
+  const termLongOption = document.createElement('option');
+  termLongOption.value = 'term-long';
+  termLongOption.textContent = 'Term-long (recurring events)';
+  termLongOption.title = 'Creates recurring events for the entire term. Use for programs with fixed schedules.';
+  
+  const weekOnlyOption = document.createElement('option');
+  weekOnlyOption.value = 'week-only';
+  weekOnlyOption.textContent = 'This week only';
+  weekOnlyOption.title = 'Creates events only for the current week. Use for programs with weekly schedule changes.';
+  
+  modeSelect.appendChild(termLongOption);
+  modeSelect.appendChild(weekOnlyOption);
+  
+  modeLabel.appendChild(modeSelect);
+  modeContainer.appendChild(modeLabel);
+  buttonContainer.appendChild(modeContainer);
+  
   // Create button group
   const buttonGroup = document.createElement('div');
   buttonGroup.className = 'bcit-schedule-export-buttons';
@@ -123,6 +152,10 @@ async function handleGoogleCalendarClick() {
   const originalText = button ? button.textContent : 'Add to Google Calendar';
   
   try {
+    // Get selected mode
+    const modeSelect = document.getElementById('bcit-schedule-export-mode-select');
+    const mode = modeSelect ? modeSelect.value : 'term-long';
+    
     // Disable button during processing
     if (button) {
       button.disabled = true;
@@ -141,8 +174,8 @@ async function handleGoogleCalendarClick() {
       return;
     }
     
-    // Authenticate and insert events
-    const results = await insertEvents(courses);
+    // Authenticate and insert events with selected mode
+    const results = await insertEvents(courses, mode);
     
     // Show success/error message
     if (results.failed === 0) {
@@ -187,6 +220,10 @@ async function handleGoogleCalendarClick() {
  */
 function handleICSExport() {
   try {
+    // Get selected mode
+    const modeSelect = document.getElementById('bcit-schedule-export-mode-select');
+    const mode = modeSelect ? modeSelect.value : 'term-long';
+    
     // Parse schedule table
     const courses = parseScheduleTable();
     
@@ -195,8 +232,14 @@ function handleICSExport() {
       return;
     }
     
-    // Generate ICS content
-    const icsContent = generateICS(courses);
+    // Generate ICS content based on mode
+    let icsContent;
+    if (mode === 'week-only') {
+      const weekStart = parseWeekDate();
+      icsContent = generateWeekICS(courses, weekStart);
+    } else {
+      icsContent = generateICS(courses);
+    }
     
     if (!icsContent) {
       alert('Failed to generate calendar file. Please try again.');

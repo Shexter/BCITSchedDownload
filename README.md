@@ -19,7 +19,10 @@ The Solution: A one-click extraction tool that scrapes the text directly from th
 ## Features
 
 - **Dual Export Options**: Choose between OAuth Google Calendar integration or manual .ics download
-- **Automatic Recurrence**: Handles complex schedules with different date ranges for different classes
+- **Flexible Export Modes**: 
+  - **Term-long**: Creates recurring events for the entire term (for programs with fixed schedules)
+  - **This week only**: Creates events only for the current week (for programs with weekly schedule changes)
+- **Automatic Recurrence**: Handles complex schedules with different date ranges for different classes (term-long mode)
 - **Privacy-First**: OAuth is opt-in; manual .ics export requires no authentication
 - **Zero Server Storage**: All processing happens client-side; no data is sent to external servers (except Google Calendar API when using OAuth)
 
@@ -38,7 +41,10 @@ As a User, I want the event title to include the Course Name (e.g., "COMP 1002")
 ### For Users
 1. Install the extension from the Chrome Web Store (or load unpacked)
 2. Navigate to your BCIT schedule page
-3. Choose your preferred export method:
+3. Select your export mode:
+   - **Term-long (recurring events)**: Use for programs with fixed schedules that don't change weekly
+   - **This week only**: Use for programs with weekly schedule changes (room/time changes)
+4. Choose your preferred export method:
    - **Add to Google Calendar**: Click the primary button and sign in with Google
    - **Download .ics file**: Click the secondary button to download
 

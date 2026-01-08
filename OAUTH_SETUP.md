@@ -108,3 +108,4 @@ Before submitting to Chrome Web Store:
 - [ ] Test OAuth flow end-to-end
 - [ ] Verify `.ics` export still works
 
+

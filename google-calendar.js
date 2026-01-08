@@ -291,11 +291,74 @@ async function insertEvent(event, calendarId = 'primary') {
 }
 
 /**
+ * Convert course data to Google Calendar events for a specific week (week-only mode)
+ * @param {Object} course - Course data object
+ * @param {Date} weekStart - Monday of the week
+ * @returns {Array<Object>} - Array of Google Calendar event objects (one per day, no recurrence)
+ */
+function courseToGoogleWeekEvents(course, weekStart) {
+  if (!course || !course.timeStart || !course.timeEnd || !course.days || course.days.length === 0) {
+    return [];
+  }
+  
+  const events = [];
+  const dayMap = {
+    'MO': 1, 'TU': 2, 'WE': 3, 'TH': 4, 'FR': 5, 'SA': 6, 'SU': 0
+  };
+  
+  const courseDays = course.days.map(day => dayMap[day]).filter(d => d !== undefined);
+  
+  if (courseDays.length === 0) {
+    return [];
+  }
+  
+  const summary = course.courseName
+    ? `${course.courseCode} - ${course.courseName}`
+    : course.courseCode;
+  
+  // Create an event for each day the course meets within this week
+  for (let i = 0; i < 7; i++) {
+    const currentDate = new Date(weekStart);
+    currentDate.setDate(weekStart.getDate() + i);
+    const dayOfWeek = currentDate.getDay();
+    
+    // Check if this course meets on this day
+    if (courseDays.includes(dayOfWeek)) {
+      const startDateTime = formatGoogleDateTime(currentDate, course.timeStart);
+      const endDateTime = formatGoogleDateTime(currentDate, course.timeEnd);
+      
+      const event = {
+        summary: summary,
+        start: {
+          dateTime: startDateTime,
+          timeZone: 'America/Vancouver'
+        },
+        end: {
+          dateTime: endDateTime,
+          timeZone: 'America/Vancouver'
+        }
+      };
+      
+      // NO recurrence - single events for this week only
+      
+      if (course.location) {
+        event.location = course.location;
+      }
+      
+      events.push(event);
+    }
+  }
+  
+  return events;
+}
+
+/**
  * Insert multiple events into Google Calendar
  * @param {Array<Object>} courses - Array of course data objects
+ * @param {string} mode - 'term-long' or 'week-only'
  * @returns {Promise<{success: number, failed: number, errors: Array<string>}>} - Insertion results
  */
-async function insertEvents(courses) {
+async function insertEvents(courses, mode = 'term-long') {
   if (!courses || courses.length === 0) {
     return { success: 0, failed: 0, errors: [] };
   }
@@ -320,22 +383,59 @@ async function insertEvents(courses) {
     throw new Error(`Failed to get calendar: ${error.message}`);
   }
 
-  // Insert each event
-  for (const course of courses) {
-    try {
-      const event = courseToGoogleEvent(course);
-      if (!event) {
+  // Insert events based on mode
+  if (mode === 'week-only') {
+    // Week-only mode: parse week date and create individual events
+    let weekStart = parseWeekDate();
+    if (!weekStart) {
+      // Fallback to current week
+      const today = new Date();
+      const dayOfWeek = today.getDay();
+      const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+      weekStart = new Date(today);
+      weekStart.setDate(today.getDate() + mondayOffset);
+      weekStart.setHours(0, 0, 0, 0);
+    }
+    
+    for (const course of courses) {
+      try {
+        const weekEvents = courseToGoogleWeekEvents(course, weekStart);
+        
+        if (weekEvents.length === 0) {
+          results.failed++;
+          results.errors.push(`Skipped ${course.courseCode || 'unknown'}: No events for this week`);
+          continue;
+        }
+        
+        // Insert each event for this week
+        for (const event of weekEvents) {
+          await insertEvent(event, calendarId);
+          results.success++;
+        }
+      } catch (error) {
         results.failed++;
-        results.errors.push(`Skipped ${course.courseCode || 'unknown'}: Invalid course data`);
-        continue;
+        results.errors.push(`${course.courseCode || 'unknown'}: ${error.message}`);
+        console.error('Error inserting events:', error);
       }
+    }
+  } else {
+    // Term-long mode: create recurring events (existing behavior)
+    for (const course of courses) {
+      try {
+        const event = courseToGoogleEvent(course);
+        if (!event) {
+          results.failed++;
+          results.errors.push(`Skipped ${course.courseCode || 'unknown'}: Invalid course data`);
+          continue;
+        }
 
-      await insertEvent(event, calendarId);
-      results.success++;
-    } catch (error) {
-      results.failed++;
-      results.errors.push(`${course.courseCode || 'unknown'}: ${error.message}`);
-      console.error('Error inserting event:', error);
+        await insertEvent(event, calendarId);
+        results.success++;
+      } catch (error) {
+        results.failed++;
+        results.errors.push(`${course.courseCode || 'unknown'}: ${error.message}`);
+        console.error('Error inserting event:', error);
+      }
     }
   }
 

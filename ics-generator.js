@@ -216,5 +216,127 @@ function generateICS(courses) {
   return ics;
 }
 
+/**
+ * Create individual VEVENT blocks for a course within a specific week (week-only mode)
+ * @param {Object} course - Course data object
+ * @param {Date} weekStart - Monday of the week
+ * @returns {string} - VEVENT blocks string (one per day, no recurrence)
+ */
+function createWeekEvents(course, weekStart) {
+  if (!course || !course.timeStart || !course.timeEnd || !course.days || course.days.length === 0) {
+    return '';
+  }
+  
+  const events = [];
+  
+  // Day mapping: MO=1, TU=2, WE=3, TH=4, FR=5, SA=6, SU=0
+  const dayMap = {
+    'MO': 1, 'TU': 2, 'WE': 3, 'TH': 4, 'FR': 5, 'SA': 6, 'SU': 0
+  };
+  
+  // Get day numbers for this course
+  const courseDays = course.days.map(day => dayMap[day]).filter(d => d !== undefined);
+  
+  if (courseDays.length === 0) {
+    return '';
+  }
+  
+  const summary = course.courseName 
+    ? `${course.courseCode} - ${course.courseName}`
+    : course.courseCode;
+  
+  // Create an event for each day the course meets within this week
+  for (let i = 0; i < 7; i++) {
+    const currentDate = new Date(weekStart);
+    currentDate.setDate(weekStart.getDate() + i);
+    const dayOfWeek = currentDate.getDay();
+    
+    // Check if this course meets on this day
+    if (courseDays.includes(dayOfWeek)) {
+      const dtStart = formatICSDateTime(currentDate, course.timeStart);
+      const dtEnd = formatICSDateTime(currentDate, course.timeEnd);
+      
+      let event = 'BEGIN:VEVENT\n';
+      event += `SUMMARY:${escapeICSText(summary)}\n`;
+      event += `DTSTART;TZID=America/Vancouver:${dtStart}\n`;
+      event += `DTEND;TZID=America/Vancouver:${dtEnd}\n`;
+      
+      // NO RRULE - these are single events for this week only
+      
+      if (course.location) {
+        event += `LOCATION:${escapeICSText(course.location)}\n`;
+      }
+      
+      event += 'END:VEVENT\n';
+      events.push(event);
+    }
+  }
+  
+  return events.join('');
+}
+
+/**
+ * Generate ICS file content for a specific week only (week-only mode)
+ * @param {Array} courses - Array of course data objects
+ * @param {Date} weekStart - Monday of the week to export
+ * @returns {string} - Complete ICS file content
+ */
+function generateWeekICS(courses, weekStart) {
+  if (!courses || courses.length === 0) {
+    return '';
+  }
+  
+  if (!weekStart) {
+    weekStart = parseWeekDate();
+    if (!weekStart) {
+      console.warn('Could not determine week date, using current week');
+      const today = new Date();
+      const dayOfWeek = today.getDay();
+      const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+      weekStart = new Date(today);
+      weekStart.setDate(today.getDate() + mondayOffset);
+      weekStart.setHours(0, 0, 0, 0);
+    }
+  }
+  
+  let ics = 'BEGIN:VCALENDAR\n';
+  ics += 'VERSION:2.0\n';
+  ics += 'PRODID:-//BCIT Schedule Exporter//EN\n';
+  ics += 'CALSCALE:GREGORIAN\n';
+  ics += 'METHOD:PUBLISH\n';
+  
+  // Add timezone definition for America/Vancouver
+  ics += 'BEGIN:VTIMEZONE\n';
+  ics += 'TZID:America/Vancouver\n';
+  ics += 'BEGIN:STANDARD\n';
+  ics += 'DTSTART:20071104T020000\n';
+  ics += 'RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU\n';
+  ics += 'TZOFFSETFROM:-0700\n';
+  ics += 'TZOFFSETTO:-0800\n';
+  ics += 'TZNAME:PST\n';
+  ics += 'END:STANDARD\n';
+  ics += 'BEGIN:DAYLIGHT\n';
+  ics += 'DTSTART:20070311T020000\n';
+  ics += 'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU\n';
+  ics += 'TZOFFSETFROM:-0800\n';
+  ics += 'TZOFFSETTO:-0700\n';
+  ics += 'TZNAME:PDT\n';
+  ics += 'END:DAYLIGHT\n';
+  ics += 'END:VTIMEZONE\n';
+  
+  // Add events for this week only
+  for (const course of courses) {
+    const events = createWeekEvents(course, weekStart);
+    if (events) {
+      ics += events;
+    }
+  }
+  
+  ics += 'END:VCALENDAR\n';
+  
+  return ics;
+}
+
+
 
 

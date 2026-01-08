@@ -190,5 +190,69 @@ function isValidTimeRange(start, end) {
   return endNum > startNum;
 }
 
+/**
+ * Parse the current week date from the schedule page
+ * Looks for patterns like "Week of Jan 05, 2026" or "Week of January 5, 2026"
+ * @returns {Date|null} - The Monday of the current week, or null if not found
+ */
+function parseWeekDate() {
+  // Search the entire page for week indicators
+  const pageText = document.body.textContent;
+  
+  // Try pattern: "Week of Jan 05, 2026" or "Week of January 5, 2026"
+  const patterns = [
+    /week\s+of\s+([A-Za-z]{3})\s+(\d{1,2}),\s*(\d{4})/i,
+    /week\s+of\s+([A-Za-z]+)\s+(\d{1,2}),\s*(\d{4})/i,
+    /week\s+of\s+(\d{1,2})\/(\d{1,2})\/(\d{4})/i
+  ];
+  
+  for (const pattern of patterns) {
+    const match = pageText.match(pattern);
+    if (match) {
+      let date;
+      if (match[0].includes('/')) {
+        // Format: MM/DD/YYYY
+        date = new Date(`${match[1]}/${match[2]}/${match[3]}`);
+      } else {
+        // Format: "Jan 05, 2026" or "January 5, 2026"
+        date = new Date(match[0].replace(/week\s+of\s+/i, '').trim());
+      }
+      
+      if (!isNaN(date.getTime())) {
+        // Get Monday of that week (week starts on Monday)
+        const dayOfWeek = date.getDay(); // 0 = Sunday, 1 = Monday, etc.
+        const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek; // Convert to Monday = 0
+        const monday = new Date(date);
+        monday.setDate(date.getDate() + mondayOffset);
+        monday.setHours(0, 0, 0, 0);
+        return monday;
+      }
+    }
+  }
+  
+  // Fallback: use current date's Monday
+  const today = new Date();
+  const dayOfWeek = today.getDay();
+  const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  const monday = new Date(today);
+  monday.setDate(today.getDate() + mondayOffset);
+  monday.setHours(0, 0, 0, 0);
+  return monday;
+}
+
+/**
+ * Get the week range (Monday to Sunday) for a given week start date
+ * @param {Date} weekStart - Monday of the week
+ * @returns {{start: Date, end: Date}} - Week range
+ */
+function getWeekRange(weekStart) {
+  const start = new Date(weekStart);
+  const end = new Date(weekStart);
+  end.setDate(start.getDate() + 6); // Sunday
+  end.setHours(23, 59, 59, 999);
+  return { start, end };
+}
+
+
 
 
