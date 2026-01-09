@@ -12,39 +12,75 @@ const GOOGLE_TOKEN_STORAGE_KEY = 'google_calendar_token';
 const GOOGLE_API_BASE = 'https://www.googleapis.com/calendar/v3';
 
 /**
+ * Normalize redirect URI to ensure it matches Google Cloud Console format
+ * Removes any query parameters or path components that Chrome might add
+ * @param {string} uri - Raw redirect URI
+ * @returns {string} - Normalized redirect URI
+ */
+function normalizeRedirectURI(uri) {
+  if (!uri) return uri;
+  
+  try {
+    const url = new URL(uri);
+    // Return only the origin with trailing slash (standard format)
+    return `${url.origin}/`;
+  } catch (e) {
+    // If URL parsing fails, try to extract just the base
+    // Format: https://<extension-id>.chromiumapp.org/
+    const match = uri.match(/^(https:\/\/[^\/]+\.chromiumapp\.org)\/?/);
+    if (match) {
+      return `${match[1]}/`;
+    }
+    return uri;
+  }
+}
+
+/**
  * Get the redirect URI for OAuth
  * Uses message passing to background script since chrome.identity is not available in content scripts
- * @returns {Promise<string>} - Redirect URI
+ * @returns {Promise<string>} - Redirect URI (normalized)
  */
 async function getRedirectURI() {
   try {
+    let redirectURI = null;
+    
     // Try to get it from chrome.identity if available (background script context)
     if (typeof chrome !== 'undefined' && chrome.identity && chrome.identity.getRedirectURL) {
-      return chrome.identity.getRedirectURL();
+      redirectURI = chrome.identity.getRedirectURL();
+    } else {
+      // Use message passing to background script
+      redirectURI = await new Promise((resolve, reject) => {
+        chrome.runtime.sendMessage(
+          { action: 'getRedirectURI' },
+          (response) => {
+            if (chrome.runtime.lastError) {
+              // Fallback: construct from extension ID
+              const extensionId = chrome.runtime.id;
+              resolve(`https://${extensionId}.chromiumapp.org/`);
+              return;
+            }
+            
+            if (response && response.success) {
+              resolve(response.redirectURI);
+            } else {
+              // Fallback: construct from extension ID
+              const extensionId = chrome.runtime.id;
+              resolve(`https://${extensionId}.chromiumapp.org/`);
+            }
+          }
+        );
+      });
     }
     
-    // Use message passing to background script
-    return new Promise((resolve, reject) => {
-      chrome.runtime.sendMessage(
-        { action: 'getRedirectURI' },
-        (response) => {
-          if (chrome.runtime.lastError) {
-            // Fallback: construct from extension ID
-            const extensionId = chrome.runtime.id;
-            resolve(`https://${extensionId}.chromiumapp.org/`);
-            return;
-          }
-          
-          if (response && response.success) {
-            resolve(response.redirectURI);
-          } else {
-            // Fallback: construct from extension ID
-            const extensionId = chrome.runtime.id;
-            resolve(`https://${extensionId}.chromiumapp.org/`);
-          }
-        }
-      );
-    });
+    // Normalize the redirect URI to remove any extra parameters
+    const normalized = normalizeRedirectURI(redirectURI);
+    
+    // Log for debugging
+    if (redirectURI !== normalized) {
+      console.log('myBCIT Schedule Exporter: Normalized redirect URI:', redirectURI, '->', normalized);
+    }
+    
+    return normalized;
   } catch (error) {
     console.error('Error getting redirect URI:', error);
     // Fallback: construct from extension ID

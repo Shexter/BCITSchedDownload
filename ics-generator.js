@@ -9,11 +9,11 @@
  */
 function formatICSDate(date) {
   if (!date || !(date instanceof Date)) return '';
-  
+
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
-  
+
   return `${year}${month}${day}`;
 }
 
@@ -24,10 +24,10 @@ function formatICSDate(date) {
  */
 function formatICSTime(time) {
   if (!time) return '000000';
-  
+
   // Ensure 4 digits
   const padded = time.padStart(4, '0');
-  
+
   // Add seconds
   return `${padded}00`;
 }
@@ -41,7 +41,7 @@ function formatICSTime(time) {
 function formatICSDateTime(date, time) {
   const icsDate = formatICSDate(date);
   const icsTime = formatICSTime(time);
-  
+
   return `${icsDate}T${icsTime}`;
 }
 
@@ -52,16 +52,16 @@ function formatICSDateTime(date, time) {
  */
 function buildRRULE(course) {
   if (!course.days || course.days.length === 0) return null;
-  
+
   // If start and end dates are the same, no recurrence needed
-  if (course.dateStart && course.dateEnd && 
-      course.dateStart.getTime() === course.dateEnd.getTime()) {
+  if (course.dateStart && course.dateEnd &&
+    course.dateStart.getTime() === course.dateEnd.getTime()) {
     return null;
   }
-  
+
   const byDay = course.days.join(',');
   const until = course.dateEnd ? formatICSDate(course.dateEnd) + 'T235959Z' : null;
-  
+
   if (until) {
     return `FREQ=WEEKLY;BYDAY=${byDay};UNTIL=${until}`;
   } else {
@@ -76,7 +76,7 @@ function buildRRULE(course) {
  */
 function escapeICSText(text) {
   if (!text) return '';
-  
+
   return String(text)
     .replace(/\\/g, '\\\\')
     .replace(/;/g, '\\;')
@@ -86,42 +86,63 @@ function escapeICSText(text) {
 
 /**
  * Create a VEVENT block for a single course
- * @param {Object} course - Course data object
+ * Note: Courses with multiple date ranges (e.g., before/after reading break) should be
+ * passed as separate course objects, each with its own dateStart and dateEnd.
+ * Each will generate a separate event with its own RRULE and UNTIL date.
+ * @param {Object} course - Course data object with dateStart, dateEnd, days, times, etc.
  * @returns {string} - VEVENT block string
  */
 function createEvent(course) {
   if (!course || !course.dateStart || !course.timeStart || !course.timeEnd) {
+    console.warn('myBCIT Schedule Exporter: createEvent - Missing required fields:', {
+      hasCourse: !!course,
+      hasDateStart: !!course?.dateStart,
+      hasTimeStart: !!course?.timeStart,
+      hasTimeEnd: !!course?.timeEnd,
+      course: course
+    });
     return '';
   }
-  
+
   // Find first occurrence date (first day of the week that matches)
   const firstDate = findFirstOccurrence(course.dateStart, course.days);
   if (!firstDate) {
+    console.warn('myBCIT Schedule Exporter: createEvent - Could not find first occurrence:', {
+      dateStart: course.dateStart,
+      days: course.days
+    });
     return '';
   }
-  
+
   const dtStart = formatICSDateTime(firstDate, course.timeStart);
   const dtEnd = formatICSDateTime(firstDate, course.timeEnd);
+
+  // Build summary, but filter out generic titles like "View Course Schedule"
+  let courseName = course.courseName;
+  if (courseName && (courseName.match(/^(View\s+Course\s+Schedule|Course|Schedule)$/i) || courseName.length < 3)) {
+    courseName = null; // Don't use generic or too-short titles
+  }
   
-  const summary = course.courseName 
-    ? `${course.courseCode} - ${course.courseName}`
+  const summary = courseName
+    ? `${course.courseCode} - ${courseName}`
     : course.courseCode;
 
   let event = 'BEGIN:VEVENT\n';
   event += `SUMMARY:${escapeICSText(summary)}\n`;
   event += `DTSTART;TZID=America/Vancouver:${dtStart}\n`;
   event += `DTEND;TZID=America/Vancouver:${dtEnd}\n`;
-  
+
   // Add RRULE if this is a recurring event
+  // The UNTIL date in RRULE uses course.dateEnd, so each date range gets its own event
   const rrule = buildRRULE(course);
   if (rrule) {
     event += `RRULE:${rrule}\n`;
   }
-  
+
   if (course.location) {
     event += `LOCATION:${escapeICSText(course.location)}\n`;
   }
-  
+
   // Add description with CRN and course type (Lecture/Lab)
   let description = '';
   if (course.crn) {
@@ -133,9 +154,9 @@ function createEvent(course) {
   if (description) {
     event += `DESCRIPTION:${escapeICSText(description)}\n`;
   }
-  
+
   event += 'END:VEVENT\n';
-  
+
   return event;
 }
 
@@ -147,7 +168,7 @@ function createEvent(course) {
  */
 function findFirstOccurrence(startDate, days) {
   if (!startDate || !days || days.length === 0) return null;
-  
+
   const dayMap = {
     'MO': 1,
     'TU': 2,
@@ -157,13 +178,13 @@ function findFirstOccurrence(startDate, days) {
     'SA': 6,
     'SU': 0
   };
-  
+
   const targetDays = days.map(day => dayMap[day]).filter(d => d !== undefined);
   if (targetDays.length === 0) return startDate;
-  
+
   // Get day of week for start date (0 = Sunday, 1 = Monday, etc.)
   let currentDay = startDate.getDay();
-  
+
   // Find the first matching day
   let daysToAdd = 0;
   for (let i = 0; i < 7; i++) {
@@ -173,29 +194,35 @@ function findFirstOccurrence(startDate, days) {
       break;
     }
   }
-  
+
   const firstDate = new Date(startDate);
   firstDate.setDate(firstDate.getDate() + daysToAdd);
-  
+
   return firstDate;
 }
 
 /**
  * Generate complete ICS file content from array of courses
- * @param {Array} courses - Array of course data objects
+ * Supports courses with multiple date ranges - each course object with a different
+ * date range will generate a separate event with its own RRULE and UNTIL date.
+ * @param {Array} courses - Array of course data objects (may include multiple entries
+ *                          for same course with different date ranges)
  * @returns {string} - Complete ICS file content
  */
 function generateICS(courses) {
   if (!courses || courses.length === 0) {
+    console.warn('myBCIT Schedule Exporter: No courses provided to generateICS');
     return '';
   }
-  
+
+  console.log(`myBCIT Schedule Exporter: Generating ICS for ${courses.length} course entries`);
+
   let ics = 'BEGIN:VCALENDAR\n';
   ics += 'VERSION:2.0\n';
   ics += 'PRODID:-//BCIT Schedule Exporter//EN\n';
   ics += 'CALSCALE:GREGORIAN\n';
   ics += 'METHOD:PUBLISH\n';
-  
+
   // Add timezone definition for America/Vancouver
   ics += 'BEGIN:VTIMEZONE\n';
   ics += 'TZID:America/Vancouver\n';
@@ -214,17 +241,28 @@ function generateICS(courses) {
   ics += 'TZNAME:PDT\n';
   ics += 'END:DAYLIGHT\n';
   ics += 'END:VTIMEZONE\n';
-  
-  // Add events
+
+  // Add events (each course entry becomes one event, supporting multiple date ranges)
+  let eventCount = 0;
   for (const course of courses) {
+    const dateRange = course.dateStart && course.dateEnd 
+      ? `${formatICSDate(course.dateStart)} to ${formatICSDate(course.dateEnd)}`
+      : 'no date range';
+    console.log(`myBCIT Schedule Exporter: Creating event for ${course.courseCode} (${dateRange})...`);
     const event = createEvent(course);
     if (event) {
       ics += event;
+      eventCount++;
+      console.log(`myBCIT Schedule Exporter: ✓ Event created for ${course.courseCode}`);
+    } else {
+      console.warn(`myBCIT Schedule Exporter: ✗ Failed to create event for ${course.courseCode}`, course);
     }
   }
-  
+
+  console.log(`myBCIT Schedule Exporter: Generated ${eventCount} events out of ${courses.length} course entries`);
+
   ics += 'END:VCALENDAR\n';
-  
+
   return ics;
 }
 
@@ -238,23 +276,29 @@ function createWeekEvents(course, weekStart) {
   if (!course || !course.timeStart || !course.timeEnd || !course.days || course.days.length === 0) {
     return '';
   }
-  
+
   const events = [];
-  
+
   // Day mapping: MO=1, TU=2, WE=3, TH=4, FR=5, SA=6, SU=0
   const dayMap = {
     'MO': 1, 'TU': 2, 'WE': 3, 'TH': 4, 'FR': 5, 'SA': 6, 'SU': 0
   };
-  
+
   // Get day numbers for this course
   const courseDays = course.days.map(day => dayMap[day]).filter(d => d !== undefined);
-  
+
   if (courseDays.length === 0) {
     return '';
   }
+
+  // Build summary, but filter out generic titles like "View Course Schedule"
+  let courseName = course.courseName;
+  if (courseName && (courseName.match(/^(View\s+Course\s+Schedule|Course|Schedule)$/i) || courseName.length < 3)) {
+    courseName = null; // Don't use generic or too-short titles
+  }
   
-  const summary = course.courseName 
-    ? `${course.courseCode} - ${course.courseName}`
+  const summary = courseName
+    ? `${course.courseCode} - ${courseName}`
     : course.courseCode;
 
   // Build description with CRN and course type
@@ -271,32 +315,32 @@ function createWeekEvents(course, weekStart) {
     const currentDate = new Date(weekStart);
     currentDate.setDate(weekStart.getDate() + i);
     const dayOfWeek = currentDate.getDay();
-    
+
     // Check if this course meets on this day
     if (courseDays.includes(dayOfWeek)) {
       const dtStart = formatICSDateTime(currentDate, course.timeStart);
       const dtEnd = formatICSDateTime(currentDate, course.timeEnd);
-      
+
       let event = 'BEGIN:VEVENT\n';
       event += `SUMMARY:${escapeICSText(summary)}\n`;
       event += `DTSTART;TZID=America/Vancouver:${dtStart}\n`;
       event += `DTEND;TZID=America/Vancouver:${dtEnd}\n`;
-      
+
       // NO RRULE - these are single events for this week only
-      
+
       if (course.location) {
         event += `LOCATION:${escapeICSText(course.location)}\n`;
       }
-      
+
       if (description) {
         event += `DESCRIPTION:${escapeICSText(description)}\n`;
       }
-      
+
       event += 'END:VEVENT\n';
       events.push(event);
     }
   }
-  
+
   return events.join('');
 }
 
@@ -310,7 +354,7 @@ function generateWeekICS(courses, weekStart) {
   if (!courses || courses.length === 0) {
     return '';
   }
-  
+
   if (!weekStart) {
     weekStart = parseWeekDate();
     if (!weekStart) {
@@ -323,13 +367,13 @@ function generateWeekICS(courses, weekStart) {
       weekStart.setHours(0, 0, 0, 0);
     }
   }
-  
+
   let ics = 'BEGIN:VCALENDAR\n';
   ics += 'VERSION:2.0\n';
   ics += 'PRODID:-//BCIT Schedule Exporter//EN\n';
   ics += 'CALSCALE:GREGORIAN\n';
   ics += 'METHOD:PUBLISH\n';
-  
+
   // Add timezone definition for America/Vancouver
   ics += 'BEGIN:VTIMEZONE\n';
   ics += 'TZID:America/Vancouver\n';
@@ -348,7 +392,7 @@ function generateWeekICS(courses, weekStart) {
   ics += 'TZNAME:PDT\n';
   ics += 'END:DAYLIGHT\n';
   ics += 'END:VTIMEZONE\n';
-  
+
   // Add events for this week only
   for (const course of courses) {
     const events = createWeekEvents(course, weekStart);
@@ -356,9 +400,9 @@ function generateWeekICS(courses, weekStart) {
       ics += events;
     }
   }
-  
+
   ics += 'END:VCALENDAR\n';
-  
+
   return ics;
 }
 

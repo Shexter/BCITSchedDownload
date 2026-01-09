@@ -7,16 +7,30 @@
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'getRedirectURI') {
     try {
-      const redirectURI = chrome.identity.getRedirectURL();
+      let redirectURI = chrome.identity.getRedirectURL();
       const extensionId = chrome.runtime.id;
+      
+      // Normalize redirect URI - ensure it's just the base URL with trailing slash
+      // Remove any query parameters or path components that might cause mismatch
+      try {
+        const url = new URL(redirectURI);
+        redirectURI = `${url.origin}/`;
+      } catch (e) {
+        // If URL parsing fails, try regex extraction
+        const match = redirectURI.match(/^(https:\/\/[^\/]+\.chromiumapp\.org)\/?/);
+        if (match) {
+          redirectURI = `${match[1]}/`;
+        }
+      }
       
       // Log redirect URI and extension ID for OAuth setup debugging
       console.log('='.repeat(50));
       console.log('[BCIT Exporter] Extension ID:', extensionId);
-      console.log('[BCIT Exporter] Redirect URI:', redirectURI);
+      console.log('[BCIT Exporter] Redirect URI (normalized):', redirectURI);
       console.log('[BCIT Exporter] Add this EXACT URI to Google Cloud Console');
       console.log('[BCIT Exporter] Go to: APIs & Services > Credentials > OAuth 2.0 Client ID');
       console.log('[BCIT Exporter] Under "Authorized redirect URIs", add:', redirectURI);
+      console.log('[BCIT Exporter] IMPORTANT: The URI must match exactly (including trailing slash)');
       console.log('='.repeat(50));
       
       sendResponse({ success: true, redirectURI: redirectURI });

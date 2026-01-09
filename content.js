@@ -128,7 +128,7 @@ function injectExportButton() {
   const icsButton = document.createElement('button');
   icsButton.id = 'bcit-schedule-ics-btn';
   icsButton.className = 'bcit-schedule-export-btn bcit-schedule-export-btn-secondary';
-  icsButton.textContent = 'Download .ics file';
+  icsButton.textContent = 'Download .ics (Apple / iOS / Outlook)';
   icsButton.type = 'button';
   icsButton.title = 'Download a calendar file to import manually. No sign-in required.';
   icsButton.addEventListener('click', handleICSExport);
@@ -142,6 +142,25 @@ function injectExportButton() {
     injectionPoint.insertBefore(buttonContainer, table);
   } else {
     injectionPoint.insertBefore(buttonContainer, injectionPoint.firstChild);
+  }
+}
+
+/**
+ * Update progress indicator during course detail fetching
+ * @param {number} current - Current number of completed fetches
+ * @param {number} total - Total number of courses to fetch
+ */
+function updateProgress(current, total) {
+  const oauthButton = document.getElementById('bcit-schedule-oauth-btn');
+  const icsButton = document.getElementById('bcit-schedule-ics-btn');
+  
+  const progressText = `Fetching course details (${current}/${total})...`;
+  
+  if (oauthButton) {
+    oauthButton.textContent = progressText;
+  }
+  if (icsButton) {
+    icsButton.textContent = progressText;
   }
 }
 
@@ -163,8 +182,9 @@ async function handleGoogleCalendarClick() {
       button.textContent = 'Processing...';
     }
     
-    // Parse schedule table
-    const courses = parseScheduleTable();
+    // Parse schedule table (now async, may fetch course detail pages)
+    // Pass progress callback for user feedback
+    const courses = await parseScheduleTable(updateProgress);
     
     if (courses.length === 0) {
       alert('No schedule data found. Please make sure you are on the Student Detail Schedule page.');
@@ -219,17 +239,31 @@ async function handleGoogleCalendarClick() {
 /**
  * Handle .ics file export (manual path)
  */
-function handleICSExport() {
+async function handleICSExport() {
+  const button = document.getElementById('bcit-schedule-ics-btn');
+  const originalText = button ? button.textContent : 'Download .ics file';
+  
   try {
     // Get selected mode
     const modeSelect = document.getElementById('bcit-schedule-export-mode-select');
     const mode = modeSelect ? modeSelect.value : 'term-long';
     
-    // Parse schedule table
-    const courses = parseScheduleTable();
+    // Disable button during processing
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Processing...';
+    }
+    
+    // Parse schedule table (now async, may fetch course detail pages)
+    // Pass progress callback for user feedback
+    const courses = await parseScheduleTable(updateProgress);
     
     if (courses.length === 0) {
       alert('No schedule data found. Please make sure you are on the Student Detail Schedule page.');
+      if (button) {
+        button.disabled = false;
+        button.textContent = originalText;
+      }
       return;
     }
     
@@ -251,9 +285,7 @@ function handleICSExport() {
     downloadICS(icsContent);
     
     // Show success message
-    const button = document.getElementById('bcit-schedule-ics-btn');
     if (button) {
-      const originalText = button.textContent;
       button.textContent = '✓ Downloaded!';
       button.disabled = true;
       
@@ -265,6 +297,11 @@ function handleICSExport() {
   } catch (error) {
     console.error('myBCIT Schedule Exporter error:', error);
     alert('An error occurred while exporting your schedule. Please check the console for details.');
+    
+    if (button) {
+      button.disabled = false;
+      button.textContent = originalText;
+    }
   }
 }
 

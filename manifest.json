@@ -28,6 +28,8 @@
             "js": [
                 "utils.js",
                 "parser.js",
+                "course-detail-fetcher.js",
+                "course-detail-parser.js",
                 "ics-generator.js",
                 "config.js",
                 "google-calendar.js",
