@@ -3,25 +3,37 @@
  */
 
 /**
- * Parse a time range string like "10:30 am - 12:20 pm" into start and end times
+ * Parse a time range string like "10:30 am - 12:20 pm" or "1030-1220" into start and end times
  * @param {string} timeString - Time range string
- * @returns {{start: string, end: string}} - 24-hour format times
+ * @returns {{start: string, end: string}} - 24-hour format times in HHMM format
  */
 function parseTimeRange(timeString) {
   if (!timeString) return null;
   
   // Remove extra whitespace and split by common separators
   const cleaned = timeString.trim();
-  const match = cleaned.match(/(\d{1,2}):(\d{2})\s*(am|pm)\s*[-–—]\s*(\d{1,2}):(\d{2})\s*(am|pm)/i);
   
-  if (!match) return null;
+  // Try format: "8:30 AM - 9:20 AM" or "10:30 am - 12:20 pm"
+  let match = cleaned.match(/(\d{1,2}):(\d{2})\s*(am|pm)\s*[-–—]\s*(\d{1,2}):(\d{2})\s*(am|pm)/i);
   
-  const [, startHour, startMin, startPeriod, endHour, endMin, endPeriod] = match;
+  if (match) {
+    const [, startHour, startMin, startPeriod, endHour, endMin, endPeriod] = match;
+    const start = convertTo24Hour(`${startHour}:${startMin} ${startPeriod}`);
+    const end = convertTo24Hour(`${endHour}:${endMin} ${endPeriod}`);
+    return { start, end };
+  }
   
-  const start = convertTo24Hour(`${startHour}:${startMin} ${startPeriod}`);
-  const end = convertTo24Hour(`${endHour}:${endMin} ${endPeriod}`);
+  // Try format: "830-920" or "1030-1220" (HHMM-HHMM format, no colons)
+  match = cleaned.match(/^(\d{3,4})\s*[-–—]\s*(\d{3,4})$/);
+  if (match) {
+    const [, startTime, endTime] = match;
+    // Pad to 4 digits if needed
+    const start = String(parseInt(startTime, 10)).padStart(4, '0');
+    const end = String(parseInt(endTime, 10)).padStart(4, '0');
+    return { start, end };
+  }
   
-  return { start, end };
+  return null;
 }
 
 /**

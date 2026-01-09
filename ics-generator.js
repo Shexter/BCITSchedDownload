@@ -106,7 +106,7 @@ function createEvent(course) {
   const summary = course.courseName 
     ? `${course.courseCode} - ${course.courseName}`
     : course.courseCode;
-  
+
   let event = 'BEGIN:VEVENT\n';
   event += `SUMMARY:${escapeICSText(summary)}\n`;
   event += `DTSTART;TZID=America/Vancouver:${dtStart}\n`;
@@ -120,6 +120,18 @@ function createEvent(course) {
   
   if (course.location) {
     event += `LOCATION:${escapeICSText(course.location)}\n`;
+  }
+  
+  // Add description with CRN and course type (Lecture/Lab)
+  let description = '';
+  if (course.crn) {
+    description = `CRN ${course.crn}`;
+    if (course.courseType) {
+      description += ` ${course.courseType}`;
+    }
+  }
+  if (description) {
+    event += `DESCRIPTION:${escapeICSText(description)}\n`;
   }
   
   event += 'END:VEVENT\n';
@@ -244,7 +256,16 @@ function createWeekEvents(course, weekStart) {
   const summary = course.courseName 
     ? `${course.courseCode} - ${course.courseName}`
     : course.courseCode;
-  
+
+  // Build description with CRN and course type
+  let description = '';
+  if (course.crn) {
+    description = `CRN ${course.crn}`;
+    if (course.courseType) {
+      description += ` ${course.courseType}`;
+    }
+  }
+
   // Create an event for each day the course meets within this week
   for (let i = 0; i < 7; i++) {
     const currentDate = new Date(weekStart);
@@ -265,6 +286,10 @@ function createWeekEvents(course, weekStart) {
       
       if (course.location) {
         event += `LOCATION:${escapeICSText(course.location)}\n`;
+      }
+      
+      if (description) {
+        event += `DESCRIPTION:${escapeICSText(description)}\n`;
       }
       
       event += 'END:VEVENT\n';

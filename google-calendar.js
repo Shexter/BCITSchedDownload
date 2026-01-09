@@ -8,10 +8,61 @@
 // See OAUTH_SETUP.md for detailed setup instructions
 // const GOOGLE_CLIENT_ID is now defined in config.js
 const GOOGLE_SCOPES = 'https://www.googleapis.com/auth/calendar.events';
-const GOOGLE_REDIRECT_URI = chrome.identity.getRedirectURL();
-const GOOGLE_AUTH_URL = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${GOOGLE_CLIENT_ID}&response_type=token&redirect_uri=${encodeURIComponent(GOOGLE_REDIRECT_URI)}&scope=${encodeURIComponent(GOOGLE_SCOPES)}`;
 const GOOGLE_TOKEN_STORAGE_KEY = 'google_calendar_token';
 const GOOGLE_API_BASE = 'https://www.googleapis.com/calendar/v3';
+
+/**
+ * Get the redirect URI for OAuth
+ * Uses message passing to background script since chrome.identity is not available in content scripts
+ * @returns {Promise<string>} - Redirect URI
+ */
+async function getRedirectURI() {
+  try {
+    // Try to get it from chrome.identity if available (background script context)
+    if (typeof chrome !== 'undefined' && chrome.identity && chrome.identity.getRedirectURL) {
+      return chrome.identity.getRedirectURL();
+    }
+    
+    // Use message passing to background script
+    return new Promise((resolve, reject) => {
+      chrome.runtime.sendMessage(
+        { action: 'getRedirectURI' },
+        (response) => {
+          if (chrome.runtime.lastError) {
+            // Fallback: construct from extension ID
+            const extensionId = chrome.runtime.id;
+            resolve(`https://${extensionId}.chromiumapp.org/`);
+            return;
+          }
+          
+          if (response && response.success) {
+            resolve(response.redirectURI);
+          } else {
+            // Fallback: construct from extension ID
+            const extensionId = chrome.runtime.id;
+            resolve(`https://${extensionId}.chromiumapp.org/`);
+          }
+        }
+      );
+    });
+  } catch (error) {
+    console.error('Error getting redirect URI:', error);
+    // Fallback: construct from extension ID
+    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id) {
+      return `https://${chrome.runtime.id}.chromiumapp.org/`;
+    }
+    return 'https://invalid.chromiumapp.org/';
+  }
+}
+
+/**
+ * Get the OAuth authorization URL
+ * @returns {Promise<string>} - OAuth authorization URL
+ */
+async function getAuthURL() {
+  const redirectURI = await getRedirectURI();
+  return `https://accounts.google.com/o/oauth2/v2/auth?client_id=${GOOGLE_CLIENT_ID}&response_type=token&redirect_uri=${encodeURIComponent(redirectURI)}&scope=${encodeURIComponent(GOOGLE_SCOPES)}`;
+}
 
 // Security Safeguards
 const MAX_EVENTS_LIMIT = 50; // Hard limit to prevent infinite loops/spam
@@ -86,36 +137,31 @@ async function isAuthenticated() {
  */
 async function authenticate() {
     checkConfiguration();
+    const authURL = await getAuthURL();
+    
+    // Use message passing to background script for OAuth flow
     return new Promise((resolve, reject) => {
-        chrome.identity.launchWebAuthFlow(
-            {
-                url: GOOGLE_AUTH_URL,
-                interactive: true
-            },
-            (responseUrl) => {
+        chrome.runtime.sendMessage(
+            { action: 'launchAuthFlow', authURL: authURL },
+            (response) => {
                 if (chrome.runtime.lastError) {
                     reject(new Error(chrome.runtime.lastError.message));
                     return;
                 }
-
-                if (!responseUrl) {
-                    reject(new Error('No response URL received'));
+                
+                if (!response) {
+                    reject(new Error('No response from background script'));
                     return;
                 }
-
-                // Extract token from response URL
-                // Format: redirect_uri#access_token=TOKEN&token_type=Bearer&expires_in=3600
-                const urlParams = new URLSearchParams(responseUrl.split('#')[1]);
-                const token = urlParams.get('access_token');
-
-                if (!token) {
-                    reject(new Error('No access token in response'));
+                
+                if (!response.success) {
+                    reject(new Error(response.error || 'Authentication failed'));
                     return;
                 }
-
+                
                 // Store token
-                storeToken(token).then(() => {
-                    resolve(token);
+                storeToken(response.token).then(() => {
+                    resolve(response.token);
                 }).catch(reject);
             }
         );
@@ -220,6 +266,18 @@ function courseToGoogleEvent(course) {
     // Add location if available
     if (course.location) {
         event.location = course.location;
+    }
+
+    // Add description with CRN and course type (Lecture/Lab)
+    let description = '';
+    if (course.crn) {
+        description = `CRN ${course.crn}`;
+        if (course.courseType) {
+            description += ` ${course.courseType}`;
+        }
+    }
+    if (description) {
+        event.description = description;
     }
 
     // Add recurrence rule if applicable
@@ -330,6 +388,15 @@ function courseToGoogleWeekEvents(course, weekStart) {
         ? `${course.courseCode} - ${course.courseName}`
         : course.courseCode;
 
+    // Build description with CRN and course type
+    let description = '';
+    if (course.crn) {
+        description = `CRN ${course.crn}`;
+        if (course.courseType) {
+            description += ` ${course.courseType}`;
+        }
+    }
+
     // Create an event for each day the course meets within this week
     for (let i = 0; i < 7; i++) {
         const currentDate = new Date(weekStart);
@@ -357,6 +424,10 @@ function courseToGoogleWeekEvents(course, weekStart) {
 
             if (course.location) {
                 event.location = course.location;
+            }
+
+            if (description) {
+                event.description = description;
             }
 
             events.push(event);

@@ -16,7 +16,8 @@ function isSchedulePage() {
   
   // Check page content for schedule indicators
   const pageText = document.body.textContent.toLowerCase();
-  if (pageText.includes('student detail schedule') || 
+  if (pageText.includes('your schedule') ||
+      pageText.includes('student detail schedule') || 
       pageText.includes('class schedule') ||
       pageText.includes('course schedule')) {
     return true;

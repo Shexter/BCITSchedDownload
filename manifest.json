@@ -16,6 +16,9 @@
         "https://oauth2.googleapis.com/*",
         "https://accounts.google.com/*"
     ],
+    "background": {
+        "service_worker": "background.js"
+    },
     "content_scripts": [
         {
             "matches": [
