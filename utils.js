@@ -177,14 +177,26 @@ function parseDaysString(days) {
 
 /**
  * Validate that course data has all required fields
+ * CRN and location are optional per PRD requirements
  * @param {Object} course - Course data object
  * @returns {boolean} - True if valid
  */
 function validateCourseData(course) {
   if (!course) return false;
   
+  // Required fields: course code, time, days, and date range
   const required = ['courseCode', 'timeStart', 'timeEnd', 'days', 'dateStart', 'dateEnd'];
-  return required.every(field => course[field] !== undefined && course[field] !== null);
+  const hasRequired = required.every(field => {
+    const value = course[field];
+    // For arrays, check they exist and have length
+    if (field === 'days') {
+      return Array.isArray(value) && value.length > 0;
+    }
+    // For other fields, check they're not undefined/null/empty string
+    return value !== undefined && value !== null && value !== '';
+  });
+  
+  return hasRequired;
 }
 
 /**

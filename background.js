@@ -8,6 +8,17 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'getRedirectURI') {
     try {
       const redirectURI = chrome.identity.getRedirectURL();
+      const extensionId = chrome.runtime.id;
+      
+      // Log redirect URI and extension ID for OAuth setup debugging
+      console.log('='.repeat(50));
+      console.log('[BCIT Exporter] Extension ID:', extensionId);
+      console.log('[BCIT Exporter] Redirect URI:', redirectURI);
+      console.log('[BCIT Exporter] Add this EXACT URI to Google Cloud Console');
+      console.log('[BCIT Exporter] Go to: APIs & Services > Credentials > OAuth 2.0 Client ID');
+      console.log('[BCIT Exporter] Under "Authorized redirect URIs", add:', redirectURI);
+      console.log('='.repeat(50));
+      
       sendResponse({ success: true, redirectURI: redirectURI });
     } catch (error) {
       sendResponse({ success: false, error: error.message });
