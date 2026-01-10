@@ -123,5 +123,289 @@
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
 }
 
+/* Import Help Modal Styles */
+.bcit-import-help-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10000;
+  padding: 20px;
+  animation: fadeIn 0.2s ease;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.bcit-import-help-modal {
+  background: white;
+  border-radius: 8px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+  max-width: 600px;
+  width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+  animation: slideUp 0.3s ease;
+  position: relative;
+}
+
+@keyframes slideUp {
+  from {
+    transform: translateY(20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.bcit-import-help-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px 24px;
+  border-bottom: 1px solid #e0e0e0;
+  background-color: #f8f9fa;
+  border-radius: 8px 8px 0 0;
+}
+
+.bcit-import-help-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: #003E6B;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+.bcit-import-help-close {
+  background: none;
+  border: none;
+  font-size: 28px;
+  color: #666;
+  cursor: pointer;
+  padding: 0;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  transition: background-color 0.2s ease, color 0.2s ease;
+  line-height: 1;
+}
+
+.bcit-import-help-close:hover {
+  background-color: #e0e0e0;
+  color: #333;
+}
+
+.bcit-import-help-close:focus {
+  outline: 2px solid #003E6B;
+  outline-offset: 2px;
+}
+
+.bcit-import-help-content {
+  padding: 24px;
+}
+
+.bcit-import-help-platform-section {
+  margin-bottom: 24px;
+}
+
+.bcit-import-help-section-title {
+  margin: 0 0 12px 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #333;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+.bcit-import-help-steps {
+  margin: 0;
+  padding-left: 24px;
+  color: #555;
+  line-height: 1.6;
+  font-size: 14px;
+}
+
+.bcit-import-help-steps li {
+  margin-bottom: 8px;
+}
+
+.bcit-import-help-steps code {
+  background-color: #f0f0f0;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  color: #003E6B;
+}
+
+.bcit-import-help-video-section {
+  margin: 20px 0;
+  padding: 16px;
+  background-color: #f8f9fa;
+  border-radius: 6px;
+  border-left: 4px solid #003E6B;
+}
+
+.bcit-import-help-video-link {
+  color: #003E6B;
+  text-decoration: none;
+  font-weight: 500;
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: color 0.2s ease;
+}
+
+.bcit-import-help-video-link:hover {
+  color: #002d52;
+  text-decoration: underline;
+}
+
+.bcit-import-help-phone-section {
+  margin-top: 24px;
+  border-top: 1px solid #e0e0e0;
+  padding-top: 20px;
+}
+
+.bcit-import-help-phone-toggle {
+  background: none;
+  border: none;
+  color: #003E6B;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 8px 0;
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  transition: color 0.2s ease;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+.bcit-import-help-phone-toggle:hover {
+  color: #002d52;
+}
+
+.bcit-import-help-phone-toggle:focus {
+  outline: 2px solid #003E6B;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.bcit-import-help-toggle-icon {
+  font-size: 12px;
+  transition: transform 0.2s ease;
+}
+
+.bcit-import-help-phone-content {
+  margin-top: 16px;
+  padding: 16px;
+  background-color: #f8f9fa;
+  border-radius: 6px;
+}
+
+
+.bcit-import-help-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 24px;
+  border-top: 1px solid #e0e0e0;
+  background-color: #f8f9fa;
+  border-radius: 0 0 8px 8px;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.bcit-import-help-checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #555;
+  cursor: pointer;
+  user-select: none;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+.bcit-import-help-checkbox {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  accent-color: #003E6B;
+}
+
+.bcit-import-help-button {
+  background-color: #003E6B;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  padding: 8px 20px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.1s ease;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+.bcit-import-help-button:hover {
+  background-color: #002d52;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.15);
+}
+
+.bcit-import-help-button:active {
+  background-color: #001f3a;
+  transform: translateY(0);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+.bcit-import-help-button:focus {
+  outline: 2px solid #003E6B;
+  outline-offset: 2px;
+}
+
+/* Responsive adjustments */
+@media (max-width: 640px) {
+  .bcit-import-help-modal {
+    max-width: 100%;
+    margin: 10px;
+  }
+  
+  .bcit-import-help-header,
+  .bcit-import-help-content,
+  .bcit-import-help-footer {
+    padding: 16px;
+  }
+  
+  .bcit-import-help-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  
+  .bcit-import-help-button {
+    width: 100%;
+  }
+}
+
 
 

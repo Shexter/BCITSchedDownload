@@ -48,24 +48,66 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       },
       (responseUrl) => {
         if (chrome.runtime.lastError) {
-          sendResponse({ 
-            success: false, 
-            error: chrome.runtime.lastError.message 
-          });
+          const error = chrome.runtime.lastError.message;
+          // Check for user cancellation - Chrome returns specific error codes
+          if (error.includes('OAuth2') || 
+              error.includes('canceled') || 
+              error.includes('denied') ||
+              error.includes('user_cancelled') ||
+              error.includes('access_denied')) {
+            sendResponse({ 
+              success: false, 
+              error: 'The user did not approve access' 
+            });
+          } else {
+            sendResponse({ 
+              success: false, 
+              error: error 
+            });
+          }
           return;
         }
 
         if (!responseUrl) {
           sendResponse({ 
             success: false, 
-            error: 'No response URL received' 
+            error: 'No response URL received. The user may have cancelled the authentication.' 
           });
+          return;
+        }
+
+        // Check if the response contains an error
+        if (responseUrl.includes('error=')) {
+          const urlParams = new URLSearchParams(responseUrl.split('#')[1] || responseUrl.split('?')[1]);
+          const error = urlParams.get('error');
+          const errorDescription = urlParams.get('error_description') || error;
+          
+          if (error === 'access_denied' || error === 'user_cancelled') {
+            sendResponse({ 
+              success: false, 
+              error: 'The user did not approve access' 
+            });
+          } else {
+            sendResponse({ 
+              success: false, 
+              error: errorDescription || 'Authentication failed' 
+            });
+          }
           return;
         }
 
         // Extract token from response URL
         // Format: redirect_uri#access_token=TOKEN&token_type=Bearer&expires_in=3600
-        const urlParams = new URLSearchParams(responseUrl.split('#')[1]);
+        const fragment = responseUrl.split('#')[1];
+        if (!fragment) {
+          sendResponse({ 
+            success: false, 
+            error: 'No access token in response URL' 
+          });
+          return;
+        }
+
+        const urlParams = new URLSearchParams(fragment);
         const token = urlParams.get('access_token');
 
         if (!token) {

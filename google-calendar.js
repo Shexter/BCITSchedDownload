@@ -42,6 +42,11 @@ function normalizeRedirectURI(uri) {
  */
 async function getRedirectURI() {
   try {
+    // Check if extension context is still valid
+    if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.id) {
+      throw new Error('Extension context invalidated');
+    }
+    
     let redirectURI = null;
     
     // Try to get it from chrome.identity if available (background script context)
@@ -54,9 +59,18 @@ async function getRedirectURI() {
           { action: 'getRedirectURI' },
           (response) => {
             if (chrome.runtime.lastError) {
+              const errorMsg = chrome.runtime.lastError.message;
+              if (isContextInvalidated({ message: errorMsg })) {
+                reject(new Error('Extension context invalidated. Please refresh the page and try again.'));
+                return;
+              }
               // Fallback: construct from extension ID
               const extensionId = chrome.runtime.id;
-              resolve(`https://${extensionId}.chromiumapp.org/`);
+              if (extensionId) {
+                resolve(`https://${extensionId}.chromiumapp.org/`);
+              } else {
+                reject(new Error('Extension context invalidated'));
+              }
               return;
             }
             
@@ -65,7 +79,11 @@ async function getRedirectURI() {
             } else {
               // Fallback: construct from extension ID
               const extensionId = chrome.runtime.id;
-              resolve(`https://${extensionId}.chromiumapp.org/`);
+              if (extensionId) {
+                resolve(`https://${extensionId}.chromiumapp.org/`);
+              } else {
+                reject(new Error('Extension context invalidated'));
+              }
             }
           }
         );
@@ -82,12 +100,15 @@ async function getRedirectURI() {
     
     return normalized;
   } catch (error) {
+    if (isContextInvalidated(error)) {
+      throw new Error('Extension context invalidated. Please refresh the page and try again.');
+    }
     console.error('Error getting redirect URI:', error);
     // Fallback: construct from extension ID
     if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id) {
       return `https://${chrome.runtime.id}.chromiumapp.org/`;
     }
-    return 'https://invalid.chromiumapp.org/';
+    throw new Error('Extension context invalidated. Please refresh the page and try again.');
   }
 }
 
@@ -122,14 +143,34 @@ function checkConfiguration() {
 }
 
 /**
+ * Check if extension context is invalidated
+ * @param {Error} error - Error object
+ * @returns {boolean} - True if context is invalidated
+ */
+function isContextInvalidated(error) {
+    const errorMsg = error?.message || String(error);
+    return errorMsg.includes('Extension context invalidated') || 
+           errorMsg.includes('message port closed') ||
+           (typeof chrome !== 'undefined' && chrome.runtime && !chrome.runtime.id);
+}
+
+/**
  * Get stored OAuth token
  * @returns {Promise<string|null>} - OAuth token or null
  */
 async function getStoredToken() {
     try {
+        // Check if extension context is still valid
+        if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.id) {
+            throw new Error('Extension context invalidated');
+        }
+        
         const result = await chrome.storage.local.get(GOOGLE_TOKEN_STORAGE_KEY);
         return result[GOOGLE_TOKEN_STORAGE_KEY] || null;
     } catch (error) {
+        if (isContextInvalidated(error)) {
+            throw new Error('Extension context invalidated. Please refresh the page and try again.');
+        }
         console.error('Error getting stored token:', error);
         return null;
     }
@@ -141,8 +182,16 @@ async function getStoredToken() {
  */
 async function storeToken(token) {
     try {
+        // Check if extension context is still valid
+        if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.id) {
+            throw new Error('Extension context invalidated');
+        }
+        
         await chrome.storage.local.set({ [GOOGLE_TOKEN_STORAGE_KEY]: token });
     } catch (error) {
+        if (isContextInvalidated(error)) {
+            throw new Error('Extension context invalidated. Please refresh the page and try again.');
+        }
         console.error('Error storing token:', error);
     }
 }
@@ -152,9 +201,16 @@ async function storeToken(token) {
  */
 async function removeToken() {
     try {
+        // Check if extension context is still valid
+        if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.id) {
+            return; // Silently fail if context is invalidated
+        }
+        
         await chrome.storage.local.remove(GOOGLE_TOKEN_STORAGE_KEY);
     } catch (error) {
-        console.error('Error removing token:', error);
+        if (!isContextInvalidated(error)) {
+            console.error('Error removing token:', error);
+        }
     }
 }
 
@@ -172,6 +228,11 @@ async function isAuthenticated() {
  * @returns {Promise<string>} - OAuth token
  */
 async function authenticate() {
+    // Check if extension context is still valid
+    if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.id) {
+        throw new Error('Extension context invalidated. Please refresh the page and try again.');
+    }
+    
     checkConfiguration();
     const authURL = await getAuthURL();
     
@@ -181,17 +242,35 @@ async function authenticate() {
             { action: 'launchAuthFlow', authURL: authURL },
             (response) => {
                 if (chrome.runtime.lastError) {
-                    reject(new Error(chrome.runtime.lastError.message));
+                    const errorMsg = chrome.runtime.lastError.message;
+                    
+                    // Check for context invalidation
+                    if (isContextInvalidated({ message: errorMsg })) {
+                        reject(new Error('Extension context invalidated. Please refresh the page and try again.'));
+                        return;
+                    }
+                    
+                    // Check for user cancellation
+                    if (errorMsg.includes('OAuth2') || errorMsg.includes('canceled') || errorMsg.includes('denied')) {
+                        reject(new Error('The user did not approve access. Please try again and grant calendar permissions.'));
+                    } else {
+                        reject(new Error(errorMsg));
+                    }
                     return;
                 }
                 
                 if (!response) {
-                    reject(new Error('No response from background script'));
+                    reject(new Error('No response from background script. The extension may have been reloaded. Please refresh the page.'));
                     return;
                 }
                 
                 if (!response.success) {
-                    reject(new Error(response.error || 'Authentication failed'));
+                    // Check for user cancellation in error message
+                    if (response.error && (response.error.includes('canceled') || response.error.includes('denied') || response.error.includes('did not approve'))) {
+                        reject(new Error('The user did not approve access. Please try again and grant calendar permissions.'));
+                    } else {
+                        reject(new Error(response.error || 'Authentication failed'));
+                    }
                     return;
                 }
                 
@@ -231,10 +310,11 @@ async function disconnect() {
  * Make authenticated request to Google Calendar API
  * @param {string} endpoint - API endpoint (relative to base)
  * @param {Object} options - Fetch options
+ * @param {boolean} retryOnAuthError - Whether to retry with new token on auth error (default: true)
  * @returns {Promise<Response>} - API response
  */
-async function apiRequest(endpoint, options = {}) {
-    const token = await getStoredToken();
+async function apiRequest(endpoint, options = {}, retryOnAuthError = true) {
+    let token = await getStoredToken();
     if (!token) {
         throw new Error('Not authenticated');
     }
@@ -246,10 +326,41 @@ async function apiRequest(endpoint, options = {}) {
         ...options.headers
     };
 
-    const response = await fetch(url, {
+    let response = await fetch(url, {
         ...options,
         headers
     });
+
+    // If we get an authentication error and retry is enabled, try to re-authenticate
+    if (!response.ok && retryOnAuthError && (response.status === 401 || response.status === 403)) {
+        const errorData = await response.json().catch(() => ({ error: {} }));
+        const errorMessage = errorData.error?.message || '';
+        
+        // Check if it's an authentication error
+        if (errorMessage.includes('invalid') && errorMessage.includes('credential') || 
+            errorMessage.includes('Invalid Credentials') ||
+            response.status === 401) {
+            
+            console.log('myBCIT Schedule Exporter: Token expired or invalid, re-authenticating...');
+            
+            // Remove invalid token
+            await removeToken();
+            
+            // Try to authenticate again
+            try {
+                token = await authenticate();
+                
+                // Retry the request with new token
+                headers['Authorization'] = `Bearer ${token}`;
+                response = await fetch(url, {
+                    ...options,
+                    headers
+                });
+            } catch (authError) {
+                throw new Error(`Authentication failed: ${authError.message}`);
+            }
+        }
+    }
 
     if (!response.ok) {
         const error = await response.json().catch(() => ({ error: 'Unknown error' }));
@@ -561,8 +672,19 @@ async function insertEvents(courses, mode = 'term-long') {
             results.success++;
         } catch (error) {
             results.failed++;
-            results.errors.push(`Failed to insert ${event.summary || 'event'}: ${error.message}`);
+            const errorMsg = error.message || String(error);
+            results.errors.push(`Failed to insert ${event.summary || 'event'}: ${errorMsg}`);
             console.error('Error inserting event:', error);
+            
+            // If we get an authentication error, stop trying - token is invalid
+            // The apiRequest function will have already tried to re-authenticate once
+            if (errorMsg.includes('Authentication failed') || 
+                errorMsg.includes('Not authenticated') ||
+                (errorMsg.includes('invalid') && errorMsg.includes('credential'))) {
+                // Clear the remaining errors and throw to stop processing
+                throw new Error(`Authentication failed. Please try again: ${errorMsg}`);
+            }
+            
             // FAIL FAST: If we hit a rate limit error specifically (403/429), stopping might be wise,
             // but for now we just log and continue slowly, or we could break. 
             // Given "avoid infinite api calls", continuing to completion of a small batch (50) with delay is safe.

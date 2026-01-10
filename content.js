@@ -4,32 +4,13 @@
  */
 
 /**
- * Check if current page is a schedule page
- * @returns {boolean} - True if this appears to be a schedule page
+ * Check if current page is the specific schedule page
+ * @returns {boolean} - True if this is the schedule page
  */
 function isSchedulePage() {
-  // Check URL for schedule-related keywords
-  const url = window.location.href.toLowerCase();
-  if (url.includes('schedule') || url.includes('timetable')) {
-    return true;
-  }
-  
-  // Check page content for schedule indicators
-  const pageText = document.body.textContent.toLowerCase();
-  if (pageText.includes('your schedule') ||
-      pageText.includes('student detail schedule') || 
-      pageText.includes('class schedule') ||
-      pageText.includes('course schedule')) {
-    return true;
-  }
-  
-  // Check for schedule table
-  const table = findScheduleTable();
-  if (table) {
-    return true;
-  }
-  
-  return false;
+  // Only show on the schedule page URL (matches any path containing P_ValGoToCrseSchd)
+  const url = window.location.href;
+  return url.includes('bss.bcit.ca') && url.includes('P_ValGoToCrseSchd');
 }
 
 /**
@@ -223,10 +204,39 @@ async function handleGoogleCalendarClick() {
     console.error('myBCIT Schedule Exporter OAuth error:', error);
     
     // Check if it's an authentication error
-    if (error.message.includes('Not authenticated') || error.message.includes('authentication')) {
-      alert('Authentication failed. Please try again.');
+    const errorMsg = error.message || String(error);
+    
+    // Check for extension context invalidation first
+    if (errorMsg.includes('Extension context invalidated')) {
+      alert('The extension was reloaded. Please refresh this page and try again.\n\n(If you just updated the extension, you need to refresh the BCIT schedule page.)');
+      if (button) {
+        button.disabled = false;
+        button.textContent = originalText;
+      }
+      return;
+    }
+    
+    if (errorMsg.includes('Not authenticated') || 
+        errorMsg.includes('authentication') ||
+        errorMsg.includes('did not approve') ||
+        (errorMsg.includes('invalid') && errorMsg.includes('credential'))) {
+      
+      // Clear any stored invalid token
+      try {
+        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+          chrome.storage.local.remove('google_calendar_token', () => {});
+        }
+      } catch (e) {
+        // Ignore storage errors (may be context invalidated)
+      }
+      
+      if (errorMsg.includes('did not approve')) {
+        alert('You need to grant calendar permissions to add events. Please click "Add to Google Calendar" again and approve the access request.');
+      } else {
+        alert('Authentication failed. Please try again and make sure to grant calendar permissions when prompted.');
+      }
     } else {
-      alert(`Error: ${error.message}\n\nPlease try downloading the .ics file instead.`);
+      alert(`Error: ${errorMsg}\n\nPlease try downloading the .ics file instead.`);
     }
     
     if (button) {
@@ -281,8 +291,8 @@ async function handleICSExport() {
       return;
     }
     
-    // Download file
-    downloadICS(icsContent);
+    // Download file (modal will show automatically after download)
+    await downloadICS(icsContent);
     
     // Show success message
     if (button) {
@@ -306,10 +316,280 @@ async function handleICSExport() {
 }
 
 /**
+ * Detect user's platform (Mac or Windows)
+ * @returns {string} - 'mac' or 'windows'
+ */
+function detectPlatform() {
+  const userAgent = navigator.userAgent.toLowerCase();
+  if (userAgent.includes('mac')) {
+    return 'mac';
+  } else if (userAgent.includes('win')) {
+    return 'windows';
+  }
+  // Default to Windows for unknown platforms
+  return 'windows';
+}
+
+/**
+ * Check if user has opted to not show import help modal
+ * @returns {Promise<boolean>} - True if modal should not be shown
+ */
+async function shouldSkipImportHelp() {
+  try {
+    if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) {
+      return false;
+    }
+    const result = await chrome.storage.local.get('bcit_dont_show_import_help');
+    return result.bcit_dont_show_import_help === true;
+  } catch (error) {
+    console.error('Error checking import help preference:', error);
+    return false;
+  }
+}
+
+/**
+ * Save "don't show again" preference
+ * @param {boolean} dontShow - Whether to skip showing modal in future
+ */
+async function saveImportHelpPreference(dontShow) {
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      await chrome.storage.local.set({ bcit_dont_show_import_help: dontShow });
+    }
+  } catch (error) {
+    console.error('Error saving import help preference:', error);
+  }
+}
+
+/**
+ * Show import help modal
+ * @param {string} icsContent - ICS file content (not used, kept for compatibility)
+ */
+async function showImportHelpModal(icsContent) {
+  // Check if user has opted out
+  if (await shouldSkipImportHelp()) {
+    return;
+  }
+
+  const platform = detectPlatform();
+  const modal = createImportHelpModal(platform);
+  document.body.appendChild(modal);
+
+  // Prevent body scroll
+  document.body.style.overflow = 'hidden';
+
+  // Setup event listeners
+  setupModalEventListeners(modal);
+}
+
+/**
+ * Create import help modal HTML structure
+ * @param {string} platform - 'mac' or 'windows'
+ * @returns {HTMLElement} - Modal element
+ */
+function createImportHelpModal(platform) {
+  const overlay = document.createElement('div');
+  overlay.className = 'bcit-import-help-overlay';
+  
+  const modal = document.createElement('div');
+  modal.className = 'bcit-import-help-modal';
+  
+  const header = document.createElement('div');
+  header.className = 'bcit-import-help-header';
+  
+  const title = document.createElement('h2');
+  title.textContent = 'Need help importing?';
+  title.className = 'bcit-import-help-title';
+  
+  const closeBtn = document.createElement('button');
+  closeBtn.className = 'bcit-import-help-close';
+  closeBtn.innerHTML = '×';
+  closeBtn.setAttribute('aria-label', 'Close');
+  
+  header.appendChild(title);
+  header.appendChild(closeBtn);
+  
+  const content = document.createElement('div');
+  content.className = 'bcit-import-help-content';
+  
+  // Platform-specific instructions
+  const platformSection = document.createElement('div');
+  platformSection.className = 'bcit-import-help-platform-section';
+  
+  const platformTitle = document.createElement('h3');
+  platformTitle.textContent = platform === 'mac' ? 'On your Mac:' : 'On your Windows PC:';
+  platformTitle.className = 'bcit-import-help-section-title';
+  
+  const platformSteps = document.createElement('ol');
+  platformSteps.className = 'bcit-import-help-steps';
+  
+  if (platform === 'mac') {
+    platformSteps.innerHTML = `
+      <li>Find the downloaded file in your Downloads folder</li>
+      <li>Double-click the <code>.ics</code> file</li>
+      <li>It will open in the Calendar app</li>
+      <li>Your events will be added automatically!</li>
+    `;
+  } else {
+    platformSteps.innerHTML = `
+      <li>Find the downloaded file in your Downloads folder</li>
+      <li>Double-click the <code>.ics</code> file</li>
+      <li>Choose your calendar app (Outlook, Google Calendar, etc.)</li>
+      <li>Your events will be imported!</li>
+    `;
+  }
+  
+  platformSection.appendChild(platformTitle);
+  platformSection.appendChild(platformSteps);
+  
+  // Tutorial video links (platform-specific)
+  const videoSection = document.createElement('div');
+  videoSection.className = 'bcit-import-help-video-section';
+  
+  if (platform === 'mac') {
+    const macVideoLink = document.createElement('a');
+    macVideoLink.href = 'https://www.youtube.com/watch?v=czFSONwC_k4'; // Mac Calendar import guide
+    macVideoLink.target = '_blank';
+    macVideoLink.rel = 'noopener noreferrer';
+    macVideoLink.className = 'bcit-import-help-video-link';
+    macVideoLink.textContent = '📹 Watch tutorial video (Mac)';
+    videoSection.appendChild(macVideoLink);
+  } else {
+    const windowsVideoLink = document.createElement('a');
+    windowsVideoLink.href = 'https://www.youtube.com/watch?v=i4Ta8vrH1Ds'; // Windows/Outlook import guide
+    windowsVideoLink.target = '_blank';
+    windowsVideoLink.rel = 'noopener noreferrer';
+    windowsVideoLink.className = 'bcit-import-help-video-link';
+    windowsVideoLink.textContent = '📹 Watch tutorial video (Windows)';
+    videoSection.appendChild(windowsVideoLink);
+  }
+  
+  // Phone section (collapsible)
+  const phoneSection = document.createElement('div');
+  phoneSection.className = 'bcit-import-help-phone-section';
+  
+  const phoneToggle = document.createElement('button');
+  phoneToggle.className = 'bcit-import-help-phone-toggle';
+  phoneToggle.innerHTML = '📱 Want to do it from your phone instead? <span class="bcit-import-help-toggle-icon">▼</span>';
+  
+  const phoneContent = document.createElement('div');
+  phoneContent.className = 'bcit-import-help-phone-content';
+  phoneContent.style.display = 'none';
+  
+  const phoneSteps = document.createElement('ol');
+  phoneSteps.className = 'bcit-import-help-steps';
+  phoneSteps.innerHTML = `
+    <li>Email the downloaded <code>.ics</code> file to yourself</li>
+    <li>Open the email on your phone</li>
+    <li>Tap the <code>.ics</code> file attachment</li>
+    <li>Choose to open it with your Calendar app</li>
+    <li>Your events will be added to your calendar!</li>
+  `;
+  
+  // iPhone tutorial video link
+  const phoneVideoSection = document.createElement('div');
+  phoneVideoSection.className = 'bcit-import-help-video-section';
+  const iPhoneVideoLink = document.createElement('a');
+  iPhoneVideoLink.href = 'https://www.youtube.com/shorts/yY9HtqPWlS0';  
+  iPhoneVideoLink.target = '_blank';
+  iPhoneVideoLink.rel = 'noopener noreferrer';
+  iPhoneVideoLink.className = 'bcit-import-help-video-link';
+  iPhoneVideoLink.textContent = '📹 Watch tutorial video (iPhone)';
+  phoneVideoSection.appendChild(iPhoneVideoLink);
+  
+  phoneContent.appendChild(phoneSteps);
+  phoneContent.appendChild(phoneVideoSection);
+  
+  phoneToggle.addEventListener('click', () => {
+    const isExpanded = phoneContent.style.display !== 'none';
+    phoneContent.style.display = isExpanded ? 'none' : 'block';
+    const icon = phoneToggle.querySelector('.bcit-import-help-toggle-icon');
+    icon.textContent = isExpanded ? '▼' : '▲';
+  });
+  
+  phoneSection.appendChild(phoneToggle);
+  phoneSection.appendChild(phoneContent);
+  
+  // Footer with checkbox and button
+  const footer = document.createElement('div');
+  footer.className = 'bcit-import-help-footer';
+  
+  const checkboxLabel = document.createElement('label');
+  checkboxLabel.className = 'bcit-import-help-checkbox-label';
+  
+  const checkbox = document.createElement('input');
+  checkbox.type = 'checkbox';
+  checkbox.className = 'bcit-import-help-checkbox';
+  
+  const checkboxText = document.createTextNode("Don't show this again");
+  checkboxLabel.appendChild(checkbox);
+  checkboxLabel.appendChild(checkboxText);
+  
+  const gotItBtn = document.createElement('button');
+  gotItBtn.className = 'bcit-import-help-button';
+  gotItBtn.textContent = 'Got it!';
+  
+  footer.appendChild(checkboxLabel);
+  footer.appendChild(gotItBtn);
+  
+  // Assemble modal
+  content.appendChild(platformSection);
+  content.appendChild(videoSection);
+  content.appendChild(phoneSection);
+  
+  modal.appendChild(header);
+  modal.appendChild(content);
+  modal.appendChild(footer);
+  
+  overlay.appendChild(modal);
+  
+  return overlay;
+}
+
+/**
+ * Setup event listeners for modal
+ * @param {HTMLElement} modal - Modal overlay element
+ */
+function setupModalEventListeners(modal) {
+  const closeBtn = modal.querySelector('.bcit-import-help-close');
+  const gotItBtn = modal.querySelector('.bcit-import-help-button');
+  const checkbox = modal.querySelector('.bcit-import-help-checkbox');
+  const overlay = modal;
+  
+  const closeModal = async () => {
+    const dontShow = checkbox?.checked || false;
+    if (dontShow) {
+      await saveImportHelpPreference(true);
+    }
+    document.body.style.overflow = '';
+    modal.remove();
+  };
+  
+  closeBtn?.addEventListener('click', closeModal);
+  gotItBtn?.addEventListener('click', closeModal);
+  
+  // Close on overlay click (but not on modal content click)
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) {
+      closeModal();
+    }
+  });
+  
+  // Close on Escape key
+  const escapeHandler = (e) => {
+    if (e.key === 'Escape') {
+      closeModal();
+      document.removeEventListener('keydown', escapeHandler);
+    }
+  };
+  document.addEventListener('keydown', escapeHandler);
+}
+
+/**
  * Download ICS file
  * @param {string} icsContent - ICS file content
  */
-function downloadICS(icsContent) {
+async function downloadICS(icsContent) {
   // Create blob
   const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
   
@@ -326,6 +606,9 @@ function downloadICS(icsContent) {
   
   // Clean up
   setTimeout(() => URL.revokeObjectURL(url), 100);
+  
+  // Show import help modal after download
+  await showImportHelpModal(icsContent);
 }
 
 /**
