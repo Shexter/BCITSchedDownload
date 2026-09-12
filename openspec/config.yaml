@@ -1,0 +1,37 @@
+schema: spec-driven
+
+context: |
+  Project: "myBCIT Schedule Exporter" — a browser extension that scrapes a student's
+  course schedule from the BCIT Student Self-Service site (bss.bcit.ca) and exports it
+  either as a downloadable .ics file or directly into Google Calendar via OAuth.
+
+  Tech stack: Vanilla JavaScript, no build step, no bundler, no framework, no npm
+  dependencies at runtime. Manifest V3. Plain ES2020+ browser JS.
+
+  Structure (all files at repo root, no src/ dir):
+    manifest.json             MV3 manifest
+    background.js             Service worker; owns the OAuth flow (identity API)
+    content.js                UI injection, orchestration, ICS download, help modal
+    parser.js                 Scrapes the schedule table on the BCIT page
+    course-detail-fetcher.js  Fetches per-course detail pages
+    course-detail-parser.js   Parses those detail pages
+    ics-generator.js          Builds RFC 5545 ICS output
+    google-calendar.js        Google Calendar REST calls + token storage
+    utils.js                  Shared helpers
+    config.js                 GITIGNORED. Holds GOOGLE_CLIENT_ID. See config.example.js
+    styles.css                Injected UI styles
+
+  Content scripts are declared as a flat file list in the manifest and therefore share a
+  single global scope — that is how config.js exposes GOOGLE_CLIENT_ID to the others.
+  There are no ES modules and no imports anywhere. Preserve this.
+
+  Conventions:
+    - No TypeScript, no transpilation. Code ships exactly as written.
+    - JSDoc comment blocks on exported/shared functions; match surrounding density.
+    - console logging is prefixed "myBCIT Schedule Exporter:" or "[BCIT Exporter]".
+    - There is no test suite. Verification is manual, in-browser, against bss.bcit.ca.
+    - The Google OAuth implicit flow (response_type=token) is used. There is no client
+      secret and none may ever be introduced into the shipped package.
+
+  Current state: Chrome-only, working. Target: dual-target Chrome + Firefox from one
+  shared codebase and one shared manifest.

@@ -46,6 +46,48 @@ function formatICSDateTime(date, time) {
 }
 
 /**
+ * Convert an assembled calendar's line breaks to CRLF. RFC 5545 section 3.1 specifies
+ * CRLF, and strict parsers (Outlook in particular) reject or mis-read an LF-only file.
+ * Safe to apply to the whole document: escapeICSText() has already turned any newline
+ * inside a property value into a literal backslash-n, so no raw LF survives in content.
+ * @param {string} ics - Assembled ICS content with LF line breaks
+ * @returns {string} - Same content with CRLF line breaks
+ */
+function toCRLF(ics) {
+  return ics.replace(/\r\n|\r|\n/g, '\r\n');
+}
+
+/**
+ * Current UTC timestamp in ICS format (YYYYMMDDTHHMMSSZ), for DTSTAMP.
+ * @param {Date} [date] - Date to format (defaults to now)
+ * @returns {string} - UTC timestamp
+ */
+function formatICSTimestamp(date = new Date()) {
+  return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+}
+
+/**
+ * Build a stable UID for an event. RFC 5545 requires UID on every VEVENT, and a
+ * calendar that sees a UID it already holds updates that event rather than adding a
+ * duplicate - so this is derived from the course's own identifying fields (CRN,
+ * meeting type, start instant) instead of being randomly generated, which makes
+ * re-exporting and re-importing the same term idempotent.
+ * @param {Object} course - Course data object
+ * @param {string} dtStart - The event's ICS start date-time
+ * @returns {string} - Globally unique, deterministic UID
+ */
+function buildEventUID(course, dtStart) {
+  const slug = [course.crn || course.courseCode || 'course', course.courseType || '', dtStart]
+    .join('-')
+    .replace(/[^A-Za-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .toLowerCase();
+
+  return `${slug}@mybcit-schedule-exporter`;
+}
+
+/**
  * Build RRULE string for recurring event
  * @param {Object} course - Course data object
  * @returns {string|null} - RRULE string or null for single-day events
@@ -128,6 +170,8 @@ function createEvent(course) {
     : course.courseCode;
 
   let event = 'BEGIN:VEVENT\n';
+  event += `UID:${buildEventUID(course, dtStart)}\n`;
+  event += `DTSTAMP:${formatICSTimestamp()}\n`;
   event += `SUMMARY:${escapeICSText(summary)}\n`;
   event += `DTSTART;TZID=America/Vancouver:${dtStart}\n`;
   event += `DTEND;TZID=America/Vancouver:${dtEnd}\n`;
@@ -263,7 +307,7 @@ function generateICS(courses) {
 
   ics += 'END:VCALENDAR\n';
 
-  return ics;
+  return toCRLF(ics);
 }
 
 /**
@@ -322,6 +366,8 @@ function createWeekEvents(course, weekStart) {
       const dtEnd = formatICSDateTime(currentDate, course.timeEnd);
 
       let event = 'BEGIN:VEVENT\n';
+      event += `UID:${buildEventUID(course, dtStart)}\n`;
+      event += `DTSTAMP:${formatICSTimestamp()}\n`;
       event += `SUMMARY:${escapeICSText(summary)}\n`;
       event += `DTSTART;TZID=America/Vancouver:${dtStart}\n`;
       event += `DTEND;TZID=America/Vancouver:${dtEnd}\n`;
@@ -403,7 +449,7 @@ function generateWeekICS(courses, weekStart) {
 
   ics += 'END:VCALENDAR\n';
 
-  return ics;
+  return toCRLF(ics);
 }
 
 

@@ -5,12 +5,17 @@
 
 /**
  * Check if current page is the specific schedule page
+ * @param {string} [url] - URL to check (defaults to window.location.href)
  * @returns {boolean} - True if this is the schedule page
  */
-function isSchedulePage() {
-  // Only show on the schedule page URL (matches any path containing P_ValGoToCrseSchd)
-  const url = window.location.href;
-  return url.includes('bss.bcit.ca') && url.includes('P_ValGoToCrseSchd');
+function isSchedulePage(url = typeof window !== 'undefined' ? window.location?.href : '') {
+  if (!url || !url.includes('bss.bcit.ca')) {
+    return false;
+  }
+  // Matches both the initial schedule landing page (P_ValGoToCrseSchd)
+  // and schedule navigation pages (P_CrseSchd, e.g. Next/Previous week)
+  return url.includes('P_ValGoToCrseSchd') || 
+         (url.includes('P_CrseSchd') && !url.includes('P_CrseSchdDetl'));
 }
 
 /**
@@ -130,12 +135,16 @@ function injectExportButton() {
  * Update progress indicator during course detail fetching
  * @param {number} current - Current number of completed fetches
  * @param {number} total - Total number of courses to fetch
+ * @param {HTMLElement} [targetButton] - Optional specific button to update
  */
-function updateProgress(current, total) {
+function updateProgress(current, total, targetButton) {
+  const progressText = `Fetching course details (${current}/${total})...`;
+  if (targetButton) {
+    targetButton.textContent = progressText;
+    return;
+  }
   const oauthButton = document.getElementById('bcit-schedule-oauth-btn');
   const icsButton = document.getElementById('bcit-schedule-ics-btn');
-  
-  const progressText = `Fetching course details (${current}/${total})...`;
   
   if (oauthButton) {
     oauthButton.textContent = progressText;
@@ -146,27 +155,91 @@ function updateProgress(current, total) {
 }
 
 /**
+ * Warn the user when a term-long export was built from a single-week grid
+ * snapshot (course detail pages were unreachable, so we fell back to reading
+ * the currently displayed week). A holiday that clears a day's column that
+ * week looks identical to that day never meeting at all, so the resulting
+ * recurring calendar may be missing days for the whole term.
+ * @param {boolean} usedFallbackGrid
+ * @param {string} mode
+ * @param {string} [fallbackReason] - e.g. 'auth-redirect' when parseScheduleTable()
+ *   determined every detail-page fetch failed for that specific, diagnosable reason
+ * @returns {boolean} - True if the export should proceed
+ */
+function confirmUnreliableGridExport(usedFallbackGrid, mode, fallbackReason) {
+  if (!usedFallbackGrid || mode !== 'term-long') {
+    return true;
+  }
+  const reasonHint = fallbackReason === 'auth-redirect'
+    ? "\n\nThis usually means your BCIT session expired. Try reloading the page and logging in again before exporting.\n"
+    : '';
+  return confirm(
+    "We couldn't load your course detail pages, so this export is based only on the week currently shown on screen.\n\n" +
+    "If this week has a holiday or schedule change, any class that doesn't meet this particular week (e.g., a Monday during a long weekend) will be missing from every week of the exported calendar, even though it normally meets that day." +
+    reasonHint + "\n\n" +
+    "Try reloading the page and exporting again, or use \"This week only\" mode instead.\n\n" +
+    "Export anyway?"
+  );
+}
+
+/**
+ * Stop a term-long export when the adjacent-week cross-check could not be completed.
+ * The course detail pages we did reach are authoritative, but they can only be reached
+ * for courses we found a link to - and a course that meets solely on a day the displayed
+ * week skips (a Monday during a long weekend) never appears in that week's grid at all.
+ * Looking ahead to the next week is what normally catches it.
+ *
+ * This blocks rather than offering "export anyway": the failure is trivially recoverable
+ * by clicking "Next Week" first, and the alternative is handing over a calendar that
+ * looks complete while silently missing a class for the entire term.
+ * @param {string|null} lookaheadFailure - Reason code from parseScheduleTable()
+ * @param {string} mode
+ * @returns {boolean} - True if the export should proceed
+ */
+function requireCompleteLookahead(lookaheadFailure, mode) {
+  if (!lookaheadFailure || mode !== 'term-long') {
+    return true;
+  }
+
+  alert(
+    "Please switch to a different week before exporting.\n\n" +
+    "We couldn't check the next week's schedule, so we can't tell whether a class is " +
+    "hidden this week - a Monday class during a long weekend, for example, doesn't " +
+    "appear on this week's schedule at all, and would be missing from your whole term.\n\n" +
+    'Click "Next Week" on this page, then export from there.'
+  );
+  return false;
+}
+
+/**
  * Handle Google Calendar OAuth export
  */
 async function handleGoogleCalendarClick() {
   const button = document.getElementById('bcit-schedule-oauth-btn');
+  const otherButton = document.getElementById('bcit-schedule-ics-btn');
   const originalText = button ? button.textContent : 'Add to Google Calendar';
+  const otherOriginalText = otherButton ? otherButton.textContent : 'Download .ics (Apple / iOS / Outlook)';
   
   try {
     // Get selected mode
     const modeSelect = document.getElementById('bcit-schedule-export-mode-select');
     const mode = modeSelect ? modeSelect.value : 'term-long';
     
-    // Disable button during processing
+    // Disable both buttons during processing to prevent concurrent triggers
+    if (otherButton) {
+      otherButton.disabled = true;
+    }
     if (button) {
       button.disabled = true;
       button.textContent = 'Processing...';
     }
     
     // Parse schedule table (now async, may fetch course detail pages)
-    // Pass progress callback for user feedback
-    const courses = await parseScheduleTable(updateProgress);
-    
+    // Pass progress callback for user feedback targeted only to the active button
+    const { courses, usedFallbackGrid, fallbackReason, lookaheadFailure } = await parseScheduleTable((current, total) => {
+      updateProgress(current, total, button);
+    });
+
     if (courses.length === 0) {
       alert('No schedule data found. Please make sure you are on the Student Detail Schedule page.');
       if (button) {
@@ -175,7 +248,16 @@ async function handleGoogleCalendarClick() {
       }
       return;
     }
-    
+
+    if (!confirmUnreliableGridExport(usedFallbackGrid, mode, fallbackReason) ||
+        !requireCompleteLookahead(lookaheadFailure, mode)) {
+      if (button) {
+        button.disabled = false;
+        button.textContent = originalText;
+      }
+      return;
+    }
+
     // Authenticate and insert events with selected mode
     const results = await insertEvents(courses, mode);
     
@@ -223,8 +305,8 @@ async function handleGoogleCalendarClick() {
       
       // Clear any stored invalid token
       try {
-        if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-          chrome.storage.local.remove('google_calendar_token', () => {});
+        if (typeof ext !== 'undefined' && ext.storage && ext.storage.local) {
+          ext.storage.local.remove('google_calendar_token');
         }
       } catch (e) {
         // Ignore storage errors (may be context invalidated)
@@ -243,6 +325,12 @@ async function handleGoogleCalendarClick() {
       button.disabled = false;
       button.textContent = originalText;
     }
+  } finally {
+    // Re-enable and restore the other button's label
+    if (otherButton) {
+      otherButton.disabled = false;
+      otherButton.textContent = otherOriginalText;
+    }
   }
 }
 
@@ -251,23 +339,30 @@ async function handleGoogleCalendarClick() {
  */
 async function handleICSExport() {
   const button = document.getElementById('bcit-schedule-ics-btn');
-  const originalText = button ? button.textContent : 'Download .ics file';
+  const otherButton = document.getElementById('bcit-schedule-oauth-btn');
+  const originalText = button ? button.textContent : 'Download .ics (Apple / iOS / Outlook)';
+  const otherOriginalText = otherButton ? otherButton.textContent : 'Add to Google Calendar';
   
   try {
     // Get selected mode
     const modeSelect = document.getElementById('bcit-schedule-export-mode-select');
     const mode = modeSelect ? modeSelect.value : 'term-long';
     
-    // Disable button during processing
+    // Disable both buttons during processing to prevent concurrent triggers
+    if (otherButton) {
+      otherButton.disabled = true;
+    }
     if (button) {
       button.disabled = true;
       button.textContent = 'Processing...';
     }
     
     // Parse schedule table (now async, may fetch course detail pages)
-    // Pass progress callback for user feedback
-    const courses = await parseScheduleTable(updateProgress);
-    
+    // Pass progress callback for user feedback targeted only to the active button
+    const { courses, usedFallbackGrid, fallbackReason, lookaheadFailure } = await parseScheduleTable((current, total) => {
+      updateProgress(current, total, button);
+    });
+
     if (courses.length === 0) {
       alert('No schedule data found. Please make sure you are on the Student Detail Schedule page.');
       if (button) {
@@ -276,7 +371,16 @@ async function handleICSExport() {
       }
       return;
     }
-    
+
+    if (!confirmUnreliableGridExport(usedFallbackGrid, mode, fallbackReason) ||
+        !requireCompleteLookahead(lookaheadFailure, mode)) {
+      if (button) {
+        button.disabled = false;
+        button.textContent = originalText;
+      }
+      return;
+    }
+
     // Generate ICS content based on mode
     let icsContent;
     if (mode === 'week-only') {
@@ -288,6 +392,10 @@ async function handleICSExport() {
     
     if (!icsContent) {
       alert('Failed to generate calendar file. Please try again.');
+      if (button) {
+        button.disabled = false;
+        button.textContent = originalText;
+      }
       return;
     }
     
@@ -311,6 +419,12 @@ async function handleICSExport() {
     if (button) {
       button.disabled = false;
       button.textContent = originalText;
+    }
+  } finally {
+    // Re-enable and restore the other button's label
+    if (otherButton) {
+      otherButton.disabled = false;
+      otherButton.textContent = otherOriginalText;
     }
   }
 }
@@ -336,10 +450,10 @@ function detectPlatform() {
  */
 async function shouldSkipImportHelp() {
   try {
-    if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) {
+    if (typeof ext === 'undefined' || !ext.storage || !ext.storage.local) {
       return false;
     }
-    const result = await chrome.storage.local.get('bcit_dont_show_import_help');
+    const result = await ext.storage.local.get('bcit_dont_show_import_help');
     return result.bcit_dont_show_import_help === true;
   } catch (error) {
     console.error('Error checking import help preference:', error);
@@ -353,8 +467,8 @@ async function shouldSkipImportHelp() {
  */
 async function saveImportHelpPreference(dontShow) {
   try {
-    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-      await chrome.storage.local.set({ bcit_dont_show_import_help: dontShow });
+    if (typeof ext !== 'undefined' && ext.storage && ext.storage.local) {
+      await ext.storage.local.set({ bcit_dont_show_import_help: dontShow });
     }
   } catch (error) {
     console.error('Error saving import help preference:', error);
@@ -556,32 +670,35 @@ function setupModalEventListeners(modal) {
   const checkbox = modal.querySelector('.bcit-import-help-checkbox');
   const overlay = modal;
   
+  // Closing via the button or an overlay click never removed this listener, so every
+  // export that showed the modal left one more stale 'keydown' handler on `document`
+  // forever (each still holding a reference to its own already-removed modal).
+  const escapeHandler = (e) => {
+    if (e.key === 'Escape') {
+      closeModal();
+    }
+  };
+
   const closeModal = async () => {
     const dontShow = checkbox?.checked || false;
     if (dontShow) {
       await saveImportHelpPreference(true);
     }
     document.body.style.overflow = '';
+    document.removeEventListener('keydown', escapeHandler);
     modal.remove();
   };
-  
+
   closeBtn?.addEventListener('click', closeModal);
   gotItBtn?.addEventListener('click', closeModal);
-  
+
   // Close on overlay click (but not on modal content click)
   overlay.addEventListener('click', (e) => {
     if (e.target === overlay) {
       closeModal();
     }
   });
-  
-  // Close on Escape key
-  const escapeHandler = (e) => {
-    if (e.key === 'Escape') {
-      closeModal();
-      document.removeEventListener('keydown', escapeHandler);
-    }
-  };
+
   document.addEventListener('keydown', escapeHandler);
 }
 

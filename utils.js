@@ -1,4 +1,20 @@
 /**
+ * Cross-browser extension API shim.
+ * In Firefox, the `chrome` namespace is callback-only and returns `undefined`,
+ * which breaks awaited promises like `await chrome.storage.local.get(...)`.
+ * The `browser` namespace returns Promises in Firefox, while `chrome` returns
+ * Promises in Chrome Manifest V3 when callbacks are omitted.
+ * Routing calls through `ext` guarantees promise-returning behavior on both browsers.
+ */
+const ext = globalThis.browser ?? globalThis.chrome;
+
+/**
+ * Boolean flag indicating whether the extension is running in Firefox.
+ * Used strictly for necessary browser-specific branching (e.g., download fallback and UI logs).
+ */
+const IS_FIREFOX = typeof globalThis.browser !== 'undefined';
+
+/**
  * Utility functions for parsing dates, times, and day-of-week mappings
  */
 

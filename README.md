@@ -63,3 +63,8 @@ As a User, I want the event title to include the Course Name (e.g., "COMP 1002")
 
 ### For Developers
 See `OAUTH_SETUP.md` for instructions on configuring Google OAuth for the "Add to Google Calendar" feature.
+
+#### Extension Identity
+- **Firefox Gecko ID**: `mybcit-schedule-exporter@bcitscheddownload`
+  > **IMPORTANT:** This ID must never change. The Firefox OAuth redirect URI is derived directly from a SHA-1 hash of this ID. Changing the ID invalidates the registered OAuth redirect URI with Google.
+

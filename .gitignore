@@ -7,3 +7,12 @@ Thumbs.db
 
 # Secrets
 config.js
+
+# Build output (produced by `node tools/build-zip.js`)
+build/
+*.zip
+
+# Local unpacked copies kept for loading into Chrome/Firefox during development.
+# The store package is built from the repo root, so these are not a source of truth.
+myBCIT_Schedule_Exporter_v2/
+myBCIT_Schedule_Exporter_v2.0.1/

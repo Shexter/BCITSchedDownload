@@ -26,8 +26,9 @@ function normalizeRedirectURI(uri) {
     return `${url.origin}/`;
   } catch (e) {
     // If URL parsing fails, try to extract just the base
-    // Format: https://<extension-id>.chromiumapp.org/
-    const match = uri.match(/^(https:\/\/[^\/]+\.chromiumapp\.org)\/?/);
+    // Format: https://<extension-id>.chromiumapp.org/ (Chrome)
+    // or https://<sha1-hash>.extensions.allizom.org/ (Firefox)
+    const match = uri.match(/^(https:\/\/[^\/]+\.(?:chromiumapp\.org|extensions\.allizom\.org))\/?/);
     if (match) {
       return `${match[1]}/`;
     }
@@ -43,51 +44,42 @@ function normalizeRedirectURI(uri) {
 async function getRedirectURI() {
   try {
     // Check if extension context is still valid
-    if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.id) {
+    if (typeof ext === 'undefined' || !ext.runtime || !ext.runtime.id) {
       throw new Error('Extension context invalidated');
     }
     
     let redirectURI = null;
     
-    // Try to get it from chrome.identity if available (background script context)
-    if (typeof chrome !== 'undefined' && chrome.identity && chrome.identity.getRedirectURL) {
-      redirectURI = chrome.identity.getRedirectURL();
+    // Try to get it from ext.identity if available (background script context)
+    if (typeof ext !== 'undefined' && ext.identity && ext.identity.getRedirectURL) {
+      redirectURI = ext.identity.getRedirectURL();
     } else {
       // Use message passing to background script
-      redirectURI = await new Promise((resolve, reject) => {
-        chrome.runtime.sendMessage(
-          { action: 'getRedirectURI' },
-          (response) => {
-            if (chrome.runtime.lastError) {
-              const errorMsg = chrome.runtime.lastError.message;
-              if (isContextInvalidated({ message: errorMsg })) {
-                reject(new Error('Extension context invalidated. Please refresh the page and try again.'));
-                return;
-              }
-              // Fallback: construct from extension ID
-              const extensionId = chrome.runtime.id;
-              if (extensionId) {
-                resolve(`https://${extensionId}.chromiumapp.org/`);
-              } else {
-                reject(new Error('Extension context invalidated'));
-              }
-              return;
-            }
-            
-            if (response && response.success) {
-              resolve(response.redirectURI);
-            } else {
-              // Fallback: construct from extension ID
-              const extensionId = chrome.runtime.id;
-              if (extensionId) {
-                resolve(`https://${extensionId}.chromiumapp.org/`);
-              } else {
-                reject(new Error('Extension context invalidated'));
-              }
-            }
+      try {
+        const response = await ext.runtime.sendMessage({ action: 'getRedirectURI' });
+        if (response && response.success) {
+          redirectURI = response.redirectURI;
+        } else {
+          // Fallback: construct from extension ID
+          const extensionId = ext.runtime.id;
+          if (extensionId) {
+            redirectURI = `https://${extensionId}.chromiumapp.org/`;
+          } else {
+            throw new Error('Extension context invalidated');
           }
-        );
-      });
+        }
+      } catch (err) {
+        if (isContextInvalidated(err)) {
+          throw new Error('Extension context invalidated. Please refresh the page and try again.');
+        }
+        // Fallback: construct from extension ID
+        const extensionId = ext.runtime.id;
+        if (extensionId) {
+          redirectURI = `https://${extensionId}.chromiumapp.org/`;
+        } else {
+          throw new Error('Extension context invalidated');
+        }
+      }
     }
     
     // Normalize the redirect URI to remove any extra parameters
@@ -105,8 +97,8 @@ async function getRedirectURI() {
     }
     console.error('Error getting redirect URI:', error);
     // Fallback: construct from extension ID
-    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id) {
-      return `https://${chrome.runtime.id}.chromiumapp.org/`;
+    if (typeof ext !== 'undefined' && ext.runtime && ext.runtime.id) {
+      return `https://${ext.runtime.id}.chromiumapp.org/`;
     }
     throw new Error('Extension context invalidated. Please refresh the page and try again.');
   }
@@ -151,7 +143,7 @@ function isContextInvalidated(error) {
     const errorMsg = error?.message || String(error);
     return errorMsg.includes('Extension context invalidated') || 
            errorMsg.includes('message port closed') ||
-           (typeof chrome !== 'undefined' && chrome.runtime && !chrome.runtime.id);
+           (typeof ext !== 'undefined' && ext.runtime && !ext.runtime.id);
 }
 
 /**
@@ -161,11 +153,11 @@ function isContextInvalidated(error) {
 async function getStoredToken() {
     try {
         // Check if extension context is still valid
-        if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.id) {
+        if (typeof ext === 'undefined' || !ext.runtime || !ext.runtime.id) {
             throw new Error('Extension context invalidated');
         }
         
-        const result = await chrome.storage.local.get(GOOGLE_TOKEN_STORAGE_KEY);
+        const result = await ext.storage.local.get(GOOGLE_TOKEN_STORAGE_KEY);
         return result[GOOGLE_TOKEN_STORAGE_KEY] || null;
     } catch (error) {
         if (isContextInvalidated(error)) {
@@ -183,11 +175,11 @@ async function getStoredToken() {
 async function storeToken(token) {
     try {
         // Check if extension context is still valid
-        if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.id) {
+        if (typeof ext === 'undefined' || !ext.runtime || !ext.runtime.id) {
             throw new Error('Extension context invalidated');
         }
         
-        await chrome.storage.local.set({ [GOOGLE_TOKEN_STORAGE_KEY]: token });
+        await ext.storage.local.set({ [GOOGLE_TOKEN_STORAGE_KEY]: token });
     } catch (error) {
         if (isContextInvalidated(error)) {
             throw new Error('Extension context invalidated. Please refresh the page and try again.');
@@ -202,11 +194,11 @@ async function storeToken(token) {
 async function removeToken() {
     try {
         // Check if extension context is still valid
-        if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.id) {
+        if (typeof ext === 'undefined' || !ext.runtime || !ext.runtime.id) {
             return; // Silently fail if context is invalidated
         }
         
-        await chrome.storage.local.remove(GOOGLE_TOKEN_STORAGE_KEY);
+        await ext.storage.local.remove(GOOGLE_TOKEN_STORAGE_KEY);
     } catch (error) {
         if (!isContextInvalidated(error)) {
             console.error('Error removing token:', error);
@@ -229,7 +221,7 @@ async function isAuthenticated() {
  */
 async function authenticate() {
     // Check if extension context is still valid
-    if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.id) {
+    if (typeof ext === 'undefined' || !ext.runtime || !ext.runtime.id) {
         throw new Error('Extension context invalidated. Please refresh the page and try again.');
     }
     
@@ -237,50 +229,40 @@ async function authenticate() {
     const authURL = await getAuthURL();
     
     // Use message passing to background script for OAuth flow
-    return new Promise((resolve, reject) => {
-        chrome.runtime.sendMessage(
-            { action: 'launchAuthFlow', authURL: authURL },
-            (response) => {
-                if (chrome.runtime.lastError) {
-                    const errorMsg = chrome.runtime.lastError.message;
-                    
-                    // Check for context invalidation
-                    if (isContextInvalidated({ message: errorMsg })) {
-                        reject(new Error('Extension context invalidated. Please refresh the page and try again.'));
-                        return;
-                    }
-                    
-                    // Check for user cancellation
-                    if (errorMsg.includes('OAuth2') || errorMsg.includes('canceled') || errorMsg.includes('denied')) {
-                        reject(new Error('The user did not approve access. Please try again and grant calendar permissions.'));
-                    } else {
-                        reject(new Error(errorMsg));
-                    }
-                    return;
-                }
-                
-                if (!response) {
-                    reject(new Error('No response from background script. The extension may have been reloaded. Please refresh the page.'));
-                    return;
-                }
-                
-                if (!response.success) {
-                    // Check for user cancellation in error message
-                    if (response.error && (response.error.includes('canceled') || response.error.includes('denied') || response.error.includes('did not approve'))) {
-                        reject(new Error('The user did not approve access. Please try again and grant calendar permissions.'));
-                    } else {
-                        reject(new Error(response.error || 'Authentication failed'));
-                    }
-                    return;
-                }
-                
-                // Store token
-                storeToken(response.token).then(() => {
-                    resolve(response.token);
-                }).catch(reject);
-            }
-        );
-    });
+    let response;
+    try {
+        response = await ext.runtime.sendMessage({ action: 'launchAuthFlow', authURL: authURL });
+    } catch (err) {
+        const errorMsg = err?.message || String(err);
+        
+        // Check for context invalidation
+        if (isContextInvalidated({ message: errorMsg })) {
+            throw new Error('Extension context invalidated. Please refresh the page and try again.');
+        }
+        
+        // Check for user cancellation
+        if (errorMsg.includes('OAuth2') || errorMsg.includes('canceled') || errorMsg.includes('denied')) {
+            throw new Error('The user did not approve access. Please try again and grant calendar permissions.');
+        }
+        throw new Error(errorMsg);
+    }
+    
+    if (!response) {
+        throw new Error('No response from background script. The extension may have been reloaded. Please refresh the page.');
+    }
+    
+    if (!response.success) {
+        // Check for user cancellation in error message
+        if (response.error && (response.error.includes('canceled') || response.error.includes('denied') || response.error.includes('did not approve'))) {
+            throw new Error('The user did not approve access. Please try again and grant calendar permissions.');
+        } else {
+            throw new Error(response.error || 'Authentication failed');
+        }
+    }
+    
+    // Store token
+    await storeToken(response.token);
+    return response.token;
 }
 
 /**

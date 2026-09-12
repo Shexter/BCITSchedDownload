@@ -1,0 +1,14 @@
+{
+  "name": "bcit-sched-download",
+  "version": "1.0.0",
+  "private": true,
+  "description": "myBCIT Schedule Exporter browser extension",
+  "scripts": {
+    "test": "node --test test/",
+    "lint": "node tools/check-browser-namespace.js && node tools/check-duplicate-globals.js",
+    "check": "npm run lint && npm test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,14 +1,15 @@
 /**
- * Background service worker for handling OAuth
- * chrome.identity API is only available in background/service worker context
+ * Background script for handling OAuth
+ * ext.identity API is only available in background context
  */
+const ext = globalThis.browser ?? globalThis.chrome;
 
 // Listen for messages from content scripts
-chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+ext.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === 'getRedirectURI') {
     try {
-      let redirectURI = chrome.identity.getRedirectURL();
-      const extensionId = chrome.runtime.id;
+      let redirectURI = ext.identity.getRedirectURL();
+      const extensionId = ext.runtime.id;
       
       // Normalize redirect URI - ensure it's just the base URL with trailing slash
       // Remove any query parameters or path components that might cause mismatch
@@ -41,86 +42,82 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
   
   if (request.action === 'launchAuthFlow') {
-    chrome.identity.launchWebAuthFlow(
-      {
-        url: request.authURL,
-        interactive: true
-      },
-      (responseUrl) => {
-        if (chrome.runtime.lastError) {
-          const error = chrome.runtime.lastError.message;
-          // Check for user cancellation - Chrome returns specific error codes
-          if (error.includes('OAuth2') || 
-              error.includes('canceled') || 
-              error.includes('denied') ||
-              error.includes('user_cancelled') ||
-              error.includes('access_denied')) {
-            sendResponse({ 
-              success: false, 
-              error: 'The user did not approve access' 
-            });
-          } else {
-            sendResponse({ 
-              success: false, 
-              error: error 
-            });
-          }
-          return;
-        }
-
-        if (!responseUrl) {
-          sendResponse({ 
-            success: false, 
-            error: 'No response URL received. The user may have cancelled the authentication.' 
-          });
-          return;
-        }
-
-        // Check if the response contains an error
-        if (responseUrl.includes('error=')) {
-          const urlParams = new URLSearchParams(responseUrl.split('#')[1] || responseUrl.split('?')[1]);
-          const error = urlParams.get('error');
-          const errorDescription = urlParams.get('error_description') || error;
-          
-          if (error === 'access_denied' || error === 'user_cancelled') {
-            sendResponse({ 
-              success: false, 
-              error: 'The user did not approve access' 
-            });
-          } else {
-            sendResponse({ 
-              success: false, 
-              error: errorDescription || 'Authentication failed' 
-            });
-          }
-          return;
-        }
-
-        // Extract token from response URL
-        // Format: redirect_uri#access_token=TOKEN&token_type=Bearer&expires_in=3600
-        const fragment = responseUrl.split('#')[1];
-        if (!fragment) {
-          sendResponse({ 
-            success: false, 
-            error: 'No access token in response URL' 
-          });
-          return;
-        }
-
-        const urlParams = new URLSearchParams(fragment);
-        const token = urlParams.get('access_token');
-
-        if (!token) {
-          sendResponse({ 
-            success: false, 
-            error: 'No access token in response' 
-          });
-          return;
-        }
-
-        sendResponse({ success: true, token: token });
+    ext.identity.launchWebAuthFlow({
+      url: request.authURL,
+      interactive: true
+    })
+    .then((responseUrl) => {
+      if (!responseUrl) {
+        sendResponse({ 
+          success: false, 
+          error: 'No response URL received. The user may have cancelled the authentication.' 
+        });
+        return;
       }
-    );
+
+      // Check if the response contains an error
+      if (responseUrl.includes('error=')) {
+        const urlParams = new URLSearchParams(responseUrl.split('#')[1] || responseUrl.split('?')[1]);
+        const error = urlParams.get('error');
+        const errorDescription = urlParams.get('error_description') || error;
+        
+        if (error === 'access_denied' || error === 'user_cancelled') {
+          sendResponse({ 
+            success: false, 
+            error: 'The user did not approve access' 
+          });
+        } else {
+          sendResponse({ 
+            success: false, 
+            error: errorDescription || 'Authentication failed' 
+          });
+        }
+        return;
+      }
+
+      // Extract token from response URL
+      // Format: redirect_uri#access_token=TOKEN&token_type=Bearer&expires_in=3600
+      const fragment = responseUrl.split('#')[1];
+      if (!fragment) {
+        sendResponse({ 
+          success: false, 
+          error: 'No access token in response URL' 
+        });
+        return;
+      }
+
+      const urlParams = new URLSearchParams(fragment);
+      const token = urlParams.get('access_token');
+
+      if (!token) {
+        sendResponse({ 
+          success: false, 
+          error: 'No access token in response' 
+        });
+        return;
+      }
+
+      sendResponse({ success: true, token: token });
+    })
+    .catch((err) => {
+      const error = err?.message || String(err);
+      // Check for user cancellation - Chrome returns specific error codes
+      if (error.includes('OAuth2') || 
+          error.includes('canceled') || 
+          error.includes('denied') ||
+          error.includes('user_cancelled') ||
+          error.includes('access_denied')) {
+        sendResponse({ 
+          success: false, 
+          error: 'The user did not approve access' 
+        });
+      } else {
+        sendResponse({ 
+          success: false, 
+          error: error 
+        });
+      }
+    });
     return true; // Indicates we will send a response asynchronously
   }
   

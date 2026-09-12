@@ -1,8 +1,14 @@
 {
     "manifest_version": 3,
     "name": "myBCIT Schedule Exporter",
-    "version": "2.0.0",
+    "version": "2.0.2",
     "description": "Export your BCIT schedule to Google Calendar or download as ICS file",
+    "browser_specific_settings": {
+        "gecko": {
+            "id": "mybcit-schedule-exporter@bcitscheddownload",
+            "strict_min_version": "127.0"
+        }
+    },
     "permissions": [
         "identity",
         "storage"
@@ -14,12 +20,16 @@
         "https://accounts.google.com/*"
     ],
     "background": {
-        "service_worker": "background.js"
+        "service_worker": "background.js",
+        "scripts": [
+            "background.js"
+        ]
     },
     "content_scripts": [
         {
             "matches": [
-                "https://bss.bcit.ca/*P_ValGoToCrseSchd*"
+                "https://bss.bcit.ca/*P_ValGoToCrseSchd*",
+                "https://bss.bcit.ca/*P_CrseSchd*"
             ],
             "js": [
                 "utils.js",

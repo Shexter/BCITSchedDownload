@@ -98,9 +98,12 @@ function buildDayColumnMap(table) {
 /**
  * Find the schedule table in the DOM
  * Supports both traditional table format and grid format
+ * @param {Document|Element} [root] - Root element or document to search (defaults to document)
  * @returns {HTMLTableElement|null} - The schedule table element
  */
-function findScheduleTable() {
+function findScheduleTable(root = (typeof document !== 'undefined' ? document : null)) {
+  if (!root) return null;
+
   // Try common Banner/Ellucian selectors
   const selectors = [
     '.datadisplaytable',
@@ -111,16 +114,16 @@ function findScheduleTable() {
   ];
 
   for (const selector of selectors) {
-    const table = document.querySelector(selector);
-    if (table && table.rows.length > 1) {
+    const table = root.querySelector(selector);
+    if (table && table.rows && table.rows.length > 1) {
       return table;
     }
   }
 
   // Fallback: find any table with schedule-like content
-  const allTables = document.querySelectorAll('table');
+  const allTables = root.querySelectorAll('table');
   for (const table of allTables) {
-    const text = table.textContent.toLowerCase();
+    const text = (table.textContent || '').toLowerCase();
     // Check for grid format (days as columns, times as rows)
     const hasDayHeaders = text.includes('monday') || text.includes('tuesday') ||
       text.includes('wednesday') || text.includes('thursday') ||
@@ -129,12 +132,48 @@ function findScheduleTable() {
     const hasTimeSlots = /\b(800|900|1000|1100|1200|1300|1400|1500|1600|1700|1800)\b/.test(text);
 
     if ((text.includes('schedule') || text.includes('time') || text.includes('day') ||
-      (hasDayHeaders && hasTimeSlots)) && table.rows.length > 1) {
+      (hasDayHeaders && hasTimeSlots)) && table.rows && table.rows.length > 1) {
       return table;
     }
   }
 
   return null;
+}
+
+/**
+ * Find adjacent week URLs (e.g. Next Week, Previous Week) from the schedule page
+ * Used to discover courses that do not meet during the currently displayed week (e.g. Labour Day)
+ * @param {Document} [doc] - Document to search (defaults to document)
+ * @returns {Array<string>} - Array of adjacent week URLs
+ */
+function findAdjacentWeekUrls(doc = (typeof document !== 'undefined' ? document : null)) {
+  if (!doc || !doc.querySelectorAll) return [];
+  const urls = [];
+  const currentUrl = (doc.defaultView?.location?.href) || (typeof window !== 'undefined' ? window.location?.href : '');
+  const base = currentUrl || 'https://bss.bcit.ca/';
+
+  const anchors = doc.querySelectorAll('a');
+  for (const a of anchors) {
+    const text = (a.textContent || a.innerText || '').trim().toLowerCase();
+    const href = (typeof a.getAttribute === 'function' ? a.getAttribute('href') : a.href) || '';
+    if (text.includes('next week') || text.includes('previous week') || (href.includes('P_CrseSchd') && href.includes('start_date_in'))) {
+      try {
+        const resolved = new URL(href, base).href;
+        if (resolved !== currentUrl && !urls.includes(resolved)) {
+          if (text.includes('next week')) {
+            urls.unshift(resolved); // prioritize next week
+          } else {
+            urls.push(resolved);
+          }
+        }
+      } catch (e) {
+        if (href.startsWith('http') && href !== currentUrl && !urls.includes(href)) {
+          urls.push(href);
+        }
+      }
+    }
+  }
+  return urls;
 }
 
 /**
@@ -500,28 +539,79 @@ function extractCourseLinks(table) {
  * @returns {Promise<Array|null>} - Array of course events or null if method not applicable
  */
 async function parseScheduleTableFromDetailPages(table, progressCallback) {
+  // Diagnostic for why the caller may be about to fall back to the grid parser - reset
+  // on every call so a stale reason from a previous run can never leak through.
+  parseScheduleTableFromDetailPages.lastFailureReason = null;
+  parseScheduleTableFromDetailPages.lastLookaheadFailure = null;
+
   if (!table) return null;
-  
-  // Extract course links from grid
-  const links = extractCourseLinks(table);
+
+  // Extract course links from current week's grid
+  const linksSet = new Set(extractCourseLinks(table));
+
+  // Look ahead to adjacent weeks (e.g. Next Week) to discover courses that do not meet in the
+  // currently displayed week (e.g. Monday classes omitted during Week 1 due to Labour Day).
+  // This is the only thing standing between a holiday week and a term-long export that is
+  // silently missing a weekday, so when it cannot be completed we record why: the caller
+  // warns instead of handing back a quietly incomplete schedule.
+  try {
+    const doc = table.ownerDocument || (typeof document !== 'undefined' ? document : null);
+    const adjacentUrls = findAdjacentWeekUrls(doc);
+    const nextWeekUrl = adjacentUrls[0];
+    if (!nextWeekUrl) {
+      parseScheduleTableFromDetailPages.lastLookaheadFailure = 'no-adjacent-week-link';
+      console.warn('myBCIT Schedule Exporter: No adjacent-week link found - cannot check for holiday-omitted courses');
+    } else if (typeof fetchCourseDetailPage !== 'function' || typeof DOMParser === 'undefined') {
+      parseScheduleTableFromDetailPages.lastLookaheadFailure = 'unavailable';
+    } else {
+      console.log('myBCIT Schedule Exporter: Checking adjacent week for holiday-omitted courses...', nextWeekUrl);
+      const nextWeekHtml = await fetchCourseDetailPage(nextWeekUrl);
+      const parser = new DOMParser();
+      const nextDoc = nextWeekHtml ? parser.parseFromString(nextWeekHtml, 'text/html') : null;
+      const nextTable = nextDoc ? findScheduleTable(nextDoc) : null;
+      if (!nextTable) {
+        parseScheduleTableFromDetailPages.lastLookaheadFailure = 'no-table-in-adjacent-week';
+        console.warn('myBCIT Schedule Exporter: Adjacent week fetched but no schedule table found in it');
+      } else {
+        const nextLinks = extractCourseLinks(nextTable);
+        const before = linksSet.size;
+        for (const link of nextLinks) {
+          linksSet.add(link);
+        }
+        console.log(`myBCIT Schedule Exporter: Found ${nextLinks.length} course links in adjacent week (${linksSet.size - before} new, total unique: ${linksSet.size})`);
+      }
+    }
+  } catch (err) {
+    parseScheduleTableFromDetailPages.lastLookaheadFailure = 'fetch-failed';
+    console.warn('myBCIT Schedule Exporter: Could not check adjacent week for additional courses:', err.message);
+  }
+
+  const links = Array.from(linksSet);
   if (links.length === 0) {
     console.log('myBCIT Schedule Exporter: No course detail links found, cannot use detail page method');
     return null;
   }
-  
+
   console.log(`myBCIT Schedule Exporter: Attempting to parse ${links.length} course detail pages...`);
-  
+
   try {
     // Fetch all course detail pages (pass progress callback)
     const fetchResults = await fetchAllCourseDetails(links, progressCallback || null);
-    
+
     // Check if we got any successful fetches
     const successfulFetches = fetchResults.filter(r => r.html && !r.error).length;
     if (successfulFetches === 0) {
-      console.warn('myBCIT Schedule Exporter: All course detail page fetches failed, falling back to grid parser');
+      const allAuthRedirect = fetchResults.length > 0 &&
+        fetchResults.every(r => r.error && r.error.kind === 'auth-redirect');
+      if (allAuthRedirect) {
+        parseScheduleTableFromDetailPages.lastFailureReason = 'auth-redirect';
+      }
+      console.warn('myBCIT Schedule Exporter: All course detail page fetches failed' +
+        (allAuthRedirect ? ' (all appear to be auth/session redirects)' : '') +
+        ', falling back to grid parser');
       return null; // Signal to use fallback
     }
-    
+
     // Parse each page
     const allEvents = [];
     const parseErrors = [];
@@ -586,33 +676,48 @@ async function parseScheduleTableFromDetailPages(table, progressCallback) {
 
 /**
  * Parse the schedule table and extract all course data
- * Primary method: Course detail pages (authoritative source)
- * Fallback method: Grid parser (if detail pages unavailable)
+ * Primary method: Course detail pages (authoritative source, term-wide "Days" field)
+ * Fallback method: Grid parser (reads only the currently displayed week, so a
+ * holiday that clears one day's column that week will look identical to that
+ * day never meeting at all - callers should treat `usedFallbackGrid: true`
+ * as a signal that a term-long recurrence built from this data may be missing days)
  * @param {Function} progressCallback - Optional progress callback for course detail fetching
- * @returns {Promise<Array>} - Array of course data objects
+ * @returns {Promise<{courses: Array, usedFallbackGrid: boolean, fallbackReason?: string}>}
+ *   fallbackReason is only set when usedFallbackGrid is true and every detail-page fetch
+ *   failed for the same diagnosable reason (currently just 'auth-redirect').
+ *   lookaheadFailure is set when the adjacent-week cross-check could not be completed,
+ *   which means a course hidden by a holiday in the displayed week may be missing entirely.
  */
 async function parseScheduleTable(progressCallback) {
   const table = findScheduleTable();
   if (!table) {
     console.warn('myBCIT Schedule Exporter: Could not find schedule table');
-    return [];
+    return { courses: [], usedFallbackGrid: false };
   }
 
   // Try course detail page approach first (primary method)
   const detailPageEvents = await parseScheduleTableFromDetailPages(table, progressCallback);
   if (detailPageEvents && detailPageEvents.length > 0) {
-    return detailPageEvents;
+    return {
+      courses: detailPageEvents,
+      usedFallbackGrid: false,
+      // Set when the adjacent-week cross-check could not be completed. The courses
+      // returned here are authoritative for every course we found, but a course that
+      // meets only on a day this week skips (a holiday) may never have been found at all.
+      lookaheadFailure: parseScheduleTableFromDetailPages.lastLookaheadFailure || null,
+    };
   }
-  
+
   // Fallback to grid parser if detail pages failed or unavailable
   console.log('myBCIT Schedule Exporter: Falling back to grid parser');
-  
+  const fallbackReason = parseScheduleTableFromDetailPages.lastFailureReason || null;
+
   // PRD Section 3 & 4: Grid Mode Detection
   const isGrid = isGridFormat(table);
   if (isGrid) {
     console.log('myBCIT Schedule Exporter: Detected grid format - using grid parser');
     const gridCourses = parseGridSchedule(table);
-    return gridCourses;
+    return { courses: gridCourses, usedFallbackGrid: true, fallbackReason };
   }
 
   // Only reach here if grid format was NOT detected
@@ -651,6 +756,6 @@ async function parseScheduleTable(progressCallback) {
     }
   }
 
-  return Array.from(courseMap.values());
+  return { courses: Array.from(courseMap.values()), usedFallbackGrid: false };
 }
 

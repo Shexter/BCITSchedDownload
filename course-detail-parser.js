@@ -3,49 +3,12 @@
  * Extracts scheduling information from "Scheduled Meeting Times" table
  */
 
-/**
- * Day code mapping: Single letter to ICS BYDAY values
- */
-const DAY_CODE_MAP = {
-  'M': 'MO',
-  'T': 'TU',
-  'W': 'WE',
-  'R': 'TH',
-  'F': 'FR',
-  'S': 'SA',
-  'U': 'SU'
-};
-
-/**
- * Parse single-letter day codes to ICS BYDAY values
- * @param {string} daysString - Day string like "M", "MWF", "T R"
- * @returns {Array<string>} - Array of ICS BYDAY values (e.g., ["MO", "WE", "FR"])
- */
-function parseDaysString(daysString) {
-  if (!daysString) return [];
-  
-  const cleaned = daysString.trim().toUpperCase();
-  const days = [];
-  
-  // Handle space-separated: "M W F" or "T R"
-  if (cleaned.includes(' ')) {
-    const parts = cleaned.split(/\s+/);
-    for (const part of parts) {
-      if (DAY_CODE_MAP[part]) {
-        days.push(DAY_CODE_MAP[part]);
-      }
-    }
-  } else {
-    // Handle consecutive letters: "MWF" or single letter "M"
-    for (const char of cleaned) {
-      if (DAY_CODE_MAP[char]) {
-        days.push(DAY_CODE_MAP[char]);
-      }
-    }
-  }
-  
-  return days;
-}
+// parseDaysString(daysString) is provided by utils.js (loads earlier per manifest.json
+// content_scripts order) and is a strict superset of what this file used to implement here
+// (it also handles comma-separated day strings). Do not redeclare it in this file - all
+// content scripts share one global scope, so a second declaration would silently shadow
+// utils.js's version depending on load order. tools/check-duplicate-globals.js fails the
+// build if this happens again.
 
 /**
  * Parse time range from 12-hour format to 24-hour HHMM
@@ -357,6 +320,14 @@ function parseMeetingRow(row, courseMetadata) {
     meetingType = 'Lab';
   } else if (typeUpper.includes('PROJECT')) {
     meetingType = 'Project';
+  } else if (typeUpper.includes('EXAM')) {
+    // Banner lists the final exam as its own row in the same "Scheduled Meeting
+    // Times" table (Schedule Type cell reads exactly "Exam", confirmed against a
+    // live course detail page), with a single-day date range (startDate === endDate,
+    // so buildRRULE() naturally emits a one-off event instead of a weekly
+    // recurrence). Without this branch it fell through to the 'Lecture' default and
+    // was indistinguishable in the exported title/description from the regular class.
+    meetingType = 'Final Exam';
   } else if (typeUpper.includes('LECTURE')) {
     meetingType = 'Lecture';
   }
