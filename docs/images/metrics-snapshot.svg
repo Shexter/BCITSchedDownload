@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="360" viewBox="0 0 1000 360" role="img" aria-labelledby="title desc">
+<title id="title">Extension usage growth and store rating</title>
+<desc id="desc">December 2026 dashboard comparison. Weekly users: 51 in the current period versus approximately 9 in the previous period, up 442.14 percent. Installs: approximately 1,260 in the last 90 days versus approximately 195 in the previous 90 days, up 546.15 percent; 1,720 installs were recorded over the last year. Store rating is 4.78 out of 5. Previous-period counts are estimates.</desc>
+<rect x="1" y="1" width="998" height="358" rx="26" fill="#121c3b" stroke="#304267" stroke-width="2"/>
+<g font-family="system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+  <text x="36" y="48" fill="#f7faff" font-size="24" font-weight="750">Extension growth and store rating</text>
+  <text x="964" y="47" fill="#c1d2dc" font-size="14" text-anchor="end">DECEMBER 2026 DASHBOARD</text>
+
+  <g>
+    <rect x="30" y="72" width="298" height="246" rx="18" fill="#1b294c" stroke="#304267"/>
+    <text x="52" y="109" fill="#cdd9f7" font-size="14" font-weight="700" letter-spacing=".8">WEEKLY USERS</text>
+    <text x="52" y="153" fill="#f7faff" font-size="34" font-weight="750">51</text>
+    <text x="306" y="150" fill="#8ef2d4" font-size="14" font-weight="750" text-anchor="end">+442.14%</text>
+    <text x="52" y="184" fill="#c1d2dc" font-size="12">Previous period · ~9</text>
+    <rect x="52" y="194" width="254" height="10" rx="5" fill="#304267"/>
+    <rect x="52" y="194" width="38" height="10" rx="5" fill="#7383a8"/>
+    <text x="52" y="229" fill="#c1d2dc" font-size="12">Current period · 51</text>
+    <rect x="52" y="239" width="254" height="10" rx="5" fill="#304267"/>
+    <rect x="52" y="239" width="216" height="10" rx="5" fill="#8ef2d4"/>
+    <text x="52" y="280" fill="#9faacd" font-size="11">Previous period compared with current</text>
+    <text x="52" y="300" fill="#9faacd" font-size="11">bars use the same scale (0–60 users)</text>
+  </g>
+
+  <g>
+    <rect x="351" y="72" width="298" height="246" rx="18" fill="#1b294c" stroke="#304267"/>
+    <text x="373" y="109" fill="#cdd9f7" font-size="14" font-weight="700" letter-spacing=".8">INSTALLS · LAST 90 DAYS</text>
+    <text x="373" y="153" fill="#f7faff" font-size="34" font-weight="750">1.26K</text>
+    <text x="627" y="150" fill="#9bb5ff" font-size="14" font-weight="750" text-anchor="end">+546.15%</text>
+    <text x="373" y="184" fill="#c1d2dc" font-size="12">Previous 90 days · ~195</text>
+    <rect x="373" y="194" width="254" height="10" rx="5" fill="#304267"/>
+    <rect x="373" y="194" width="33" height="10" rx="5" fill="#7383a8"/>
+    <text x="373" y="229" fill="#c1d2dc" font-size="12">Last 90 days · 1.26K</text>
+    <rect x="373" y="239" width="254" height="10" rx="5" fill="#304267"/>
+    <rect x="373" y="239" width="213" height="10" rx="5" fill="#9bb5ff"/>
+    <text x="373" y="280" fill="#9faacd" font-size="11">1.72K installs recorded in the last year</text>
+    <text x="373" y="300" fill="#9faacd" font-size="11">bars use the same scale (0–1.5K installs)</text>
+  </g>
+
+  <g>
+    <rect x="672" y="72" width="298" height="246" rx="18" fill="#1b294c" stroke="#304267"/>
+    <text x="694" y="109" fill="#cdd9f7" font-size="14" font-weight="700" letter-spacing=".8">STORE RATING</text>
+    <text x="694" y="165" fill="#f7faff" font-size="42" font-weight="750">4.78 / 5</text>
+    <text x="694" y="202" fill="#c1d2dc" font-size="13">Chrome Web Store rating</text>
+    <rect x="694" y="220" width="254" height="12" rx="6" fill="#304267"/>
+    <rect x="694" y="220" width="243" height="12" rx="6" fill="#ffc77a"/>
+    <text x="694" y="260" fill="#9faacd" font-size="12">0</text>
+    <text x="821" y="260" fill="#9faacd" font-size="12" text-anchor="middle">2.5</text>
+    <text x="948" y="260" fill="#9faacd" font-size="12" text-anchor="end">5</text>
+    <text x="694" y="300" fill="#9faacd" font-size="11">Current score · not a time series</text>
+  </g>
+</g>
+</svg>
