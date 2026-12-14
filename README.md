@@ -6,11 +6,9 @@
 
 ![Illustrated example: a myBCIT timetable becomes calendar events through Google Calendar or an ICS download.](docs/images/schedule-export-flow.svg)
 
-| Weekly users | Installs | Chrome Web Store rating |
-| :---: | :---: | :---: |
-| **~100** | **~1.75K** | **4.78 / 5** |
+![Snapshot comparison: approximately 100 weekly users, 1.75K installs, and a 4.78 out of 5 rating. This is a single point in time, not a growth chart.](docs/images/metrics-snapshot.svg)
 
-<sub>Chrome Web Store developer dashboard snapshot, December 2026. Installs and weekly users measure different things.</sub>
+<sub>Chrome Web Store developer dashboard snapshot, December 2026. Each metric uses its own scale; this is not historical growth data.</sub>
 
 ## Get started
 

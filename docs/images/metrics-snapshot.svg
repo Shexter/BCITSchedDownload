@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="330" viewBox="0 0 1000 330" role="img" aria-labelledby="title desc">
+<title id="title">Extension metrics snapshot</title>
+<desc id="desc">A single December 2026 snapshot: approximately 100 weekly users, approximately 1,750 installs, and a 4.78 out of 5 rating. Each bar uses a separately labeled scale; this does not show growth over time.</desc>
+<rect x="1" y="1" width="998" height="328" rx="26" fill="#121c3b" stroke="#304267" stroke-width="2"/>
+<g font-family="system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+  <text x="36" y="48" fill="#f7faff" font-size="24" font-weight="750">Extension snapshot</text>
+  <text x="964" y="47" fill="#c1d2dc" font-size="14" text-anchor="end">DECEMBER 2026 · SINGLE PERIOD</text>
+
+  <g>
+    <rect x="30" y="72" width="298" height="220" rx="18" fill="#1b294c" stroke="#304267"/>
+    <text x="52" y="109" fill="#cdd9f7" font-size="14" font-weight="700" letter-spacing=".8">WEEKLY USERS</text>
+    <text x="52" y="164" fill="#f7faff" font-size="42" font-weight="750">~100</text>
+    <text x="52" y="202" fill="#c1d2dc" font-size="13">Users per week · scale 0–125</text>
+    <rect x="52" y="220" width="254" height="12" rx="6" fill="#304267"/>
+    <rect x="52" y="220" width="203" height="12" rx="6" fill="#8ef2d4"/>
+    <text x="52" y="260" fill="#9faacd" font-size="12">0</text>
+    <text x="179" y="260" fill="#9faacd" font-size="12" text-anchor="middle">~62</text>
+    <text x="306" y="260" fill="#9faacd" font-size="12" text-anchor="end">125</text>
+  </g>
+
+  <g>
+    <rect x="351" y="72" width="298" height="220" rx="18" fill="#1b294c" stroke="#304267"/>
+    <text x="373" y="109" fill="#cdd9f7" font-size="14" font-weight="700" letter-spacing=".8">INSTALLS</text>
+    <text x="373" y="164" fill="#f7faff" font-size="42" font-weight="750">~1.75K</text>
+    <text x="373" y="202" fill="#c1d2dc" font-size="13">Total installs · scale 0–2K</text>
+    <rect x="373" y="220" width="254" height="12" rx="6" fill="#304267"/>
+    <rect x="373" y="220" width="222" height="12" rx="6" fill="#9bb5ff"/>
+    <text x="373" y="260" fill="#9faacd" font-size="12">0</text>
+    <text x="500" y="260" fill="#9faacd" font-size="12" text-anchor="middle">1K</text>
+    <text x="627" y="260" fill="#9faacd" font-size="12" text-anchor="end">2K</text>
+  </g>
+
+  <g>
+    <rect x="672" y="72" width="298" height="220" rx="18" fill="#1b294c" stroke="#304267"/>
+    <text x="694" y="109" fill="#cdd9f7" font-size="14" font-weight="700" letter-spacing=".8">STORE RATING</text>
+    <text x="694" y="164" fill="#f7faff" font-size="42" font-weight="750">4.78 / 5</text>
+    <text x="694" y="202" fill="#c1d2dc" font-size="13">Rating out of 5 · scale 0–5</text>
+    <rect x="694" y="220" width="254" height="12" rx="6" fill="#304267"/>
+    <rect x="694" y="220" width="243" height="12" rx="6" fill="#ffc77a"/>
+    <text x="694" y="260" fill="#9faacd" font-size="12">0</text>
+    <text x="821" y="260" fill="#9faacd" font-size="12" text-anchor="middle">2.5</text>
+    <text x="948" y="260" fill="#9faacd" font-size="12" text-anchor="end">5</text>
+  </g>
+</g>
+</svg>
