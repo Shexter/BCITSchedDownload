@@ -6,9 +6,9 @@
 
 ![Illustrated example: a myBCIT timetable becomes calendar events through Google Calendar or an ICS download.](docs/images/schedule-export-flow.svg)
 
-![Dashboard comparison: weekly users grew 442.14% to 51, installs in the last 90 days grew 546.15% to 1.26K, and the store rating is 4.78 out of 5. Previous-period counts are approximate.](docs/images/metrics-snapshot.svg)
+![Dashboard chart: weekly users reached 94 on December 10, 2026; installs in the last 90 days grew 546.15% to 1.26K; the store rating is 4.78 out of 5.](docs/images/metrics-snapshot.svg)
 
-<sub>Chrome Web Store dashboard snapshots, December 2026. The 1.72K install count is for the last year; comparison bars show the current period versus the previous period. Previous-period counts are estimates derived from the displayed totals and growth rates. Rating is a current snapshot.</sub>
+<sub>Chrome Web Store dashboard snapshots, December 2026. The weekly-user line is an approximate visual trace; its latest plotted value is 94 on December 10. The 1.72K install count is for the last year. The install comparison uses an estimated previous-period count derived from the rounded total and reported growth rate. Rating is a current snapshot.</sub>
 
 ## Get started
 
